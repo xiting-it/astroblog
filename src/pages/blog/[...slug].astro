@@ -1,13 +1,16 @@
 ---
 import { getCollection, render } from 'astro:content';
-import NextLayout from '../../layouts/NextLayout.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import KineticTopology from '../../components/KineticTopology.astro';
 import Giscus from '../../components/Giscus.astro';
+import { normalizeTag } from '../../lib/tags';
 
-// Generate static paths for all published posts
 export async function getStaticPaths() {
   try {
     const posts = await getCollection('blog');
-    const publishedPosts = posts.filter(post => post.data.draft !== true);
+    const publishedPosts = import.meta.env.DEV
+      ? posts
+      : posts.filter((post) => post.data.draft !== true);
 
     return publishedPosts.map((post) => ({
       params: { slug: post.id },
@@ -19,631 +22,661 @@ export async function getStaticPaths() {
   }
 }
 
-// Get post from props with error handling
 const { post } = Astro.props;
 
 if (!post) {
-  return new Response('Post not found', {
-    status: 404,
-    statusText: 'Not Found'
-  });
+  return new Response('Post not found', { status: 404, statusText: 'Not Found' });
 }
 
 const { data } = post;
-const { Content } = await render(post);
+const { Content, headings } = await render(post);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 
-// Safe date formatting
-const formatDate = (date: Date, format: 'long' | 'short' = 'long') => {
+const formatTabularDate = (date: Date) => {
   try {
-    const options = format === 'long'
-      ? { year: 'numeric' as const, month: 'long' as const, day: 'numeric' as const }
-      : { year: 'numeric' as const, month: '2-digit' as const, day: '2-digit' as const };
-    return date.toLocaleDateString('zh-CN', options);
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}.${m}.${d}`;
   } catch {
-    return date.toISOString();
+    return date.toISOString().slice(0, 10).replace(/-/g, '.');
   }
 };
 
-const formattedDate = formatDate(data.pubDate);
-const formattedUpdatedDate = data.updatedDate ? formatDate(data.updatedDate) : null;
+const pubDateStr = formatTabularDate(data.pubDate);
+const pubDateIso = data.pubDate.toISOString();
+const updatedDateStr = data.updatedDate ? formatTabularDate(data.updatedDate) : null;
+const updatedDateIso = data.updatedDate ? data.updatedDate.toISOString() : null;
 
-// Get all posts for navigation (sorted by date)
 let sortedPosts: any[] = [];
 try {
   const allPosts = await getCollection('blog');
   sortedPosts = allPosts
-    .filter(p => p.data.draft !== true)
+    .filter((p) => p.data.draft !== true)
     .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 } catch (error) {
   console.error('Error fetching posts for navigation:', error);
   sortedPosts = [];
 }
 
-// Find current post index safely
 const currentIndex = sortedPosts.findIndex((p) => p.id === post.id);
-
-// Get previous and next posts
-const prevPost = currentIndex >= 0 && currentIndex < sortedPosts.length - 1
-  ? sortedPosts[currentIndex + 1]
-  : null;
+const prevPost = currentIndex >= 0 && currentIndex < sortedPosts.length - 1 ? sortedPosts[currentIndex + 1] : null;
 const nextPost = currentIndex > 0 ? sortedPosts[currentIndex - 1] : null;
 
-// Get raw content for word count
-const rawContent = post?.body?.trim() || '';
-const wordCount = rawContent.length;
+const wordCount = (post?.body?.trim() || '').length;
+const formattedWords = wordCount.toLocaleString('en-US');
+const readingMinutes = Math.max(1, Math.ceil(wordCount / 380));
+const cleanTags = (data.tags || []).map((t: string) => normalizeTag(t)).filter(Boolean);
 ---
 
-<NextLayout title={data.title} description={data.description || data.title}>
-  <div class="posts-expand">
-    <article class="post post-type-normal" itemscope itemtype="http://schema.org/Article">
-      <div class="post-block">
-        <header class="post-header">
-          <h1 class="post-title" itemprop="name headline">
-            {data.title}
-          </h1>
+<BaseLayout
+  title={data.title}
+  description={data.description || data.title}
+  ogType="article"
+  ogImage={data.backgroundImage}
+  showProgress
+>
+  <article class="article-reading-veil mx-auto max-w-[784px] px-5 sm:px-8">
+    <!-- 扉页开篇：导航下缘垂落星金银装订线 -> 光点 -> 52px 微缩双色动态纹章 -->
+    <header class="mb-8 flex flex-col items-center text-center sm:mb-11" data-reveal>
+      <div class="monograph-drop-thread" aria-hidden="true"></div>
+      <div class="monograph-drop-knot" aria-hidden="true"></div>
+      <div class="mt-3">
+        <KineticTopology kind="sigil" interactive class="h-[58px] w-[58px]" />
+      </div>
 
-          <div class="post-meta">
-            <!-- 第一行：创建日期和修改日期 -->
-            <div class="post-meta-row">
-              <span class="post-time">
-                <span class="post-meta-item-icon">
-                  <i class="fa-regular fa-calendar"></i>
-                </span>
-                <time title="创建时间" itemprop="dateCreated datePublished" datetime={formattedDate}>
-                  {formattedDate}
-                </time>
-              </span>
+      <h1
+        class="mt-6 max-w-full font-semibold text-ink-50"
+        style="font-family: var(--font-serif-display); font-size: clamp(28px, 4vw, 42px); line-height: 1.42; letter-spacing: 0.025em;"
+      >
+        {data.title}
+      </h1>
 
-              {formattedUpdatedDate && (
-                <span class="post-updated" style="margin-left: 4px;">
-                  <span class="post-meta-item-icon">
-                    <i class="fa-regular fa-calendar-plus"></i>
-                  </span>
-                  <time title="修改时间" itemprop="dateModified" datetime={formattedUpdatedDate}>
-                    {formattedUpdatedDate}
-                  </time>
-                </span>
-              )}
-            </div>
+      <div
+        class="mt-[18px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[13px] tabular-nums tracking-[0.06em] text-ink-400"
+        style="font-family: var(--font-num-display), var(--font-sans);"
+      >
+        <time datetime={pubDateIso}>{pubDateStr}</time>
 
-            <!-- 第二行：字数 | 作者 -->
-            <div class="post-meta-row">
-              <span class="post-wordcount">
-                <span class="post-meta-item-icon">
-                  <i class="fa-regular fa-file-word"></i>
-                </span>
-                <span title="本文字数">{wordCount}字</span>
-              </span>
-
-              <span class="post-meta-divider">|</span>
-
-              <span class="post-author">
-                <span class="post-meta-item-icon">
-                  <i class="fa-regular fa-pen-to-square"></i>
-                </span>
-                <span title="作者">作者：xiting</span>
-              </span>
-            </div>
-
-            <!-- 第三行：分类 -->
-            {data.category && (
-              <div class="post-meta-row">
-                <span class="post-category-inline">
-                  <span class="post-meta-item-icon">
-                    <i class="fa-solid fa-folder"></i>
-                  </span>
-                  <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
-                    <a href={`/categories/${data.category}`} itemprop="url" rel="index">
-                      <span itemprop="name">{data.category}</span>
-                    </a>
-                  </span>
-                </span>
-              </div>
-            )}
-          </div>
-        </header>
-
-        {data.backgroundImage && (
-          <div class="post-background" style={`background-image: url('${data.backgroundImage}')`}></div>
+        {updatedDateStr && updatedDateIso && (
+          <>
+            <span class="text-ink-600" aria-hidden="true">／</span>
+            <span>
+              更新 <time datetime={updatedDateIso}>{updatedDateStr}</time>
+            </span>
+          </>
         )}
 
-        <div class="post-body" itemprop="articleBody">
-          <Content />
-        </div>
+        <span class="text-ink-600" aria-hidden="true">／</span>
+        <span>{formattedWords} 字</span>
 
-        <!-- Tags Section -->
-        {data.tags && data.tags.length > 0 && (
-          <div class="post-tags">
-            {data.tags.map((tag: string) => (
-              <a href={`/tags/${tag}`} class="tag-item">
-                <i class="fa-solid fa-tag"></i>
+        <span class="text-ink-600" aria-hidden="true">／</span>
+        <span>约 {readingMinutes} 分钟</span>
+
+        {data.category && (
+          <>
+            <span class="text-ink-600" aria-hidden="true">／</span>
+            <a
+              href={`/categories/${data.category}`}
+              class="text-ink-300 underline decoration-white/25 underline-offset-4 transition-colors hover:text-white hover:decoration-white"
+            >
+              {data.category}
+            </a>
+          </>
+        )}
+      </div>
+
+      <div class="silk-rule-center mt-8 w-[160px]" aria-hidden="true"></div>
+    </header>
+
+    {data.backgroundImage && (
+      <figure class="mb-10">
+        <img
+          src={data.backgroundImage}
+          alt={data.title}
+          class="block h-auto w-full border border-white/[0.16] object-cover"
+          loading="eager"
+        />
+      </figure>
+    )}
+
+    <!-- 移动端 / 中屏折叠目录（仅 >=2 个小节时显示，保持单行本克制细线风格） -->
+    {tocHeadings.length >= 2 && (
+      <details class="article-toc-mobile mb-9 xl:hidden">
+        <summary class="article-toc-mobile-summary">
+          <span>目录 · {tocHeadings.length} 节</span>
+          <span class="article-toc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <ol class="article-toc-mobile-list">
+          {tocHeadings.map((h) => (
+            <li class:list={[h.depth === 3 && 'pl-3.5']}>
+              <a href={`#${h.slug}`} class="article-toc-link" data-toc-slug={h.slug}>
+                {h.text}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </details>
+    )}
+
+    <!-- 正文：纯黑纸面精装排版 -->
+    <div class="post-body">
+      <Content />
+    </div>
+
+    <!-- 书尾牌记 Colophon：96px 渐隐银丝 + 中心 3px 珠点 -->
+    <div class="mt-16">
+      <div class="silk-rule-center silk-rule-knot w-[96px]" aria-hidden="true"></div>
+
+      {cleanTags.length > 0 && (
+        <div
+          class="mt-8 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-[13px] tracking-[0.08em] text-ink-400"
+          style="font-family: var(--font-num-display), var(--font-sans);"
+        >
+          {cleanTags.map((tag: string, idx: number) => (
+            <>
+              {idx > 0 && (
+                <span class="text-ink-600" aria-hidden="true">／</span>
+              )}
+              <a
+                href={`/tags/${encodeURIComponent(tag)}/`}
+                class="text-ink-300 transition-colors hover:text-white hover:underline hover:underline-offset-4"
+              >
                 {tag}
               </a>
-            ))}
-          </div>
-        )}
+            </>
+          ))}
+        </div>
+      )}
 
-        <!-- Navigation Section -->
-        <div class="post-navigation">
-          {prevPost && (
-            <a class="nav-btn prev-btn" href={`/blog/${prevPost.id}/`}>
-              <span class="nav-label">上一篇</span>
-              <span class="nav-title">{prevPost.data.title}</span>
+      <!-- 上一篇 / 下一篇：双栏均分细线分割，标题自然换行不截断 -->
+      <nav
+        aria-label="文章翻页"
+        class="mt-12 grid grid-cols-1 border-y border-white/[0.14] sm:grid-cols-2"
+      >
+        <div class="min-w-0 py-6 sm:border-r sm:border-white/[0.14] sm:pr-7">
+          {prevPost ? (
+            <a href={`/blog/${prevPost.id}/`} class="group block">
+              <span
+                class="block text-[11.5px] uppercase tracking-[0.18em] text-ink-400 transition-colors group-hover:text-ink-200"
+                style="font-family: var(--font-num-display), var(--font-sans);"
+              >
+                ← 上一篇
+              </span>
+              <span
+                class="mt-2 block text-[19px] font-medium leading-snug text-ink-200 transition-colors group-hover:text-white"
+                style="font-family: var(--font-serif-display);"
+              >
+                {prevPost.data.title}
+              </span>
             </a>
-          )}
-
-          <a class="nav-btn home-btn" href="/">
-            <span class="nav-label">返回首页</span>
-          </a>
-
-          {nextPost && (
-            <a class="nav-btn next-btn" href={`/blog/${nextPost.id}/`}>
-              <span class="nav-label">下一篇</span>
-              <span class="nav-title">{nextPost.data.title}</span>
-            </a>
+          ) : (
+            <span class="block text-[12px] tracking-[0.14em] text-ink-600">已是最初一篇</span>
           )}
         </div>
-      </div>
-    </article>
+
+        <div class="min-w-0 border-t border-white/[0.12] py-6 text-left sm:border-t-0 sm:pl-7 sm:text-right">
+          {nextPost ? (
+            <a href={`/blog/${nextPost.id}/`} class="group block">
+              <span
+                class="block text-[11.5px] uppercase tracking-[0.18em] text-ink-400 transition-colors group-hover:text-ink-200"
+                style="font-family: var(--font-num-display), var(--font-sans);"
+              >
+                下一篇 →
+              </span>
+              <span
+                class="mt-2 block text-[19px] font-medium leading-snug text-ink-200 transition-colors group-hover:text-white"
+                style="font-family: var(--font-serif-display);"
+              >
+                {nextPost.data.title}
+              </span>
+            </a>
+          ) : (
+            <span class="block text-[12px] tracking-[0.14em] text-ink-600">已是最新一篇</span>
+          )}
+        </div>
+      </nav>
+    </div>
+  </article>
+
+  <!-- 桌面宽屏右侧悬浮极简细线目录（独立于 784px 正文中轴之外，不挤压正文） -->
+  {tocHeadings.length >= 2 && (
+    <aside class="article-toc-desktop hidden xl:block" aria-label="文章目录">
+      <p class="article-toc-heading">Contents</p>
+      <ol class="article-toc-list">
+        {tocHeadings.map((h) => (
+          <li class:list={[h.depth === 3 && 'is-sub']}>
+            <a href={`#${h.slug}`} class="article-toc-link" data-toc-slug={h.slug}>
+              {h.text}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  )}
+
+  <!-- 文章图片点击放大灯箱（全黑曜石静谧遮罩 + 香槟金微边，支持点击或 Esc 退出） -->
+  <div id="article-lightbox" class="article-lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览" hidden>
+    <button type="button" id="article-lightbox-close" class="article-lightbox-close" aria-label="关闭预览">×</button>
+    <figure class="article-lightbox-figure">
+      <img id="article-lightbox-img" src="" alt="" class="article-lightbox-img" />
+      <figcaption id="article-lightbox-caption" class="article-lightbox-caption"></figcaption>
+    </figure>
   </div>
 
-  <!-- Giscus 评论系统 -->
-  <div class="posts-expand comment-section">
-    <div class="comment-block">
-      <Giscus path={`/blog/${post.id}/`} />
-    </div>
-  </div>
-</NextLayout>
+  <!-- 评论区：独立留白 + 满宽渐隐银丝隔断 -->
+  <section class="mx-auto mt-16 max-w-[752px] px-5 sm:px-6" aria-label="评论">
+    <div class="silk-rule-center mb-8 w-full" aria-hidden="true"></div>
+    <Giscus path={`/blog/${post.id}/`} />
+  </section>
+</BaseLayout>
 
 <style>
-  .posts-expand {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 40px 20px;
+  /* 柔和羽化暗幕，保证正文极高对比度的同时让四周旋转星云与浮游粒子通透可见 */
+  .article-reading-veil {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(2, 3, 5, 0.56) 10%,
+      rgba(2, 3, 5, 0.64) 50%,
+      rgba(2, 3, 5, 0.56) 90%,
+      transparent 100%
+    );
   }
 
-  .post {
-    margin: 60px 0;
+  .monograph-drop-thread {
+    width: 1px;
+    height: 56px;
+    background: linear-gradient(180deg, rgba(142, 184, 255, 0.16), rgba(255, 222, 166, 0.9));
   }
 
-  .post-block {
-    padding: 25px 42px;
-    background: #fff;
-    border-radius: 0;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    opacity: 0;
-    animation: fadeIn 0.5s ease forwards;
+  .monograph-drop-knot {
+    width: 3px;
+    height: 3px;
+    border-radius: 9999px;
+    background: #ffe6b8;
+    box-shadow: 0 0 10px rgba(255, 214, 146, 0.9);
   }
 
-  .post-background {
-    width: 100%;
-    height: 300px;
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    margin: 15px 0;
+  /* ===== 桌面端右侧悬浮目录（极简细线 + 星金当前节高亮） ===== */
+  .article-toc-desktop {
+    position: fixed;
+    top: 128px;
+    left: calc(50% + 422px);
+    width: min(224px, calc(50vw - 442px));
+    max-height: calc(100svh - 196px);
+    overflow-y: auto;
+    z-index: 20;
+    padding-left: 14px;
+    border-left: 1px solid rgba(180, 206, 255, 0.14);
+    scrollbar-width: none;
   }
 
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(20px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .article-toc-desktop::-webkit-scrollbar {
+    display: none;
   }
 
-  .post-header {
-    animation: slideDownIn 0.5s ease;
-    text-align: center;
+  .article-toc-heading {
+    margin: 0 0 10px;
+    font-family: var(--font-num-display), var(--font-sans);
+    font-size: 10.5px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(161, 161, 161, 0.72);
   }
 
-  @keyframes slideDownIn {
-    from {
-      opacity: 0;
-      transform: translateY(-20px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  .post-title {
-    font-size: 26px;
-    font-weight: 700;
+  .article-toc-list {
     margin: 0;
-    color: #222;
-    text-align: center;
-  }
-
-  .post-meta {
-    margin-top: 10px;
-    font-size: 14px;
-    color: #999;
-    text-align: center;
-  }
-
-  .post-meta-item-icon {
-    margin-right: 5px;
-  }
-
-  .post-meta-divider {
-    margin: 0 8px;
-  }
-
-  .post-meta-row {
+    padding: 0;
+    list-style: none;
     display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 7px;
   }
 
-  .post-meta-item-icon {
-    margin-right: 3px;
+  .article-toc-list li.is-sub {
+    padding-left: 12px;
   }
 
-  .post-time,
-  .post-updated,
-  .post-wordcount,
-  .post-author,
-  .post-category-inline,
-  .post-tags-inline {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-  }
-
-  .post-author a,
-  .post-category-inline a,
-  .post-tags-inline a {
-    color: #999;
-    text-decoration: none;
-    transition: color 0.3s;
-  }
-
-  .post-author a:hover,
-  .post-category-inline a:hover,
-  .post-tags-inline a:hover {
-    color: #222;
-  }
-
-  .post-body {
-    animation: slideDownIn 0.5s ease 0.1s both;
-    margin-top: 20px;
-    color: #24292e;
-    word-wrap: break-word;
-    overflow: auto;
+  .article-toc-link {
+    position: relative;
+    display: block;
+    font-size: 12.5px;
     line-height: 1.5;
-    font-size: 16px;
+    color: rgba(178, 184, 198, 0.68);
+    text-decoration: none;
+    transition: color 180ms ease;
     word-break: break-word;
   }
 
-  /* List styles */
-  .post-body :global(ul ul ul) {
-    list-style-type: square;
-  }
-  .post-body :global(ul ul) {
-    list-style-type: circle;
-  }
-  .post-body :global(ul) {
-    list-style-type: disc;
-  }
-  .post-body :global(ul),
-  .post-body :global(ol) {
-    padding-left: 2em;
-    margin-top: 0;
-    margin-bottom: 16px;
-  }
-  .post-body :global(li + li) {
-    margin-top: 0.25em;
+  .article-toc-link:hover {
+    color: #f3f5fa;
   }
 
-  /* Heading styles */
-  .post-body :global(h1),
-  .post-body :global(h2),
-  .post-body :global(h3),
-  .post-body :global(h4),
-  .post-body :global(h5),
-  .post-body :global(h6) {
-    margin-top: 24px;
-    margin-bottom: 16px;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-  .post-body :global(h1) {
-    font-size: 1.75em;
-  }
-  .post-body :global(h2) {
-    font-size: 1.55em;
-  }
-  .post-body :global(h3) {
-    font-size: 1.38em;
-  }
-  .post-body :global(h4) {
-    font-size: 1.25em;
-  }
-  .post-body :global(h5) {
-    font-size: 1.13em;
-  }
-  .post-body :global(h6) {
-    font-size: 1em;
+  .article-toc-desktop .article-toc-link.is-active {
+    color: #ffe3b3;
   }
 
-  /* HR styles */
-  .post-body :global(hr) {
-    height: 2px;
+  .article-toc-desktop .article-toc-link.is-active::before {
+    content: '';
+    position: absolute;
+    left: -16px;
+    top: 7px;
+    width: 3px;
+    height: 3px;
+    border-radius: 9999px;
+    background: #ffe3b3;
+    box-shadow: 0 0 8px rgba(255, 214, 146, 0.9);
+  }
+
+  .article-toc-desktop li.is-sub .article-toc-link.is-active::before {
+    left: -28px;
+  }
+
+  /* ===== 移动端 / 中屏折叠目录 ===== */
+  .article-toc-mobile {
+    border-block: 1px solid rgba(255, 255, 255, 0.11);
+    padding: 10px 2px;
+  }
+
+  .article-toc-mobile-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    list-style: none;
+    font-family: var(--font-num-display), var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    color: rgba(255, 224, 172, 0.84);
+  }
+
+  .article-toc-mobile-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .article-toc-chevron {
+    transition: transform 200ms ease;
+    font-size: 12px;
+    opacity: 0.72;
+  }
+
+  .article-toc-mobile[open] .article-toc-chevron {
+    transform: rotate(180deg);
+  }
+
+  .article-toc-mobile-list {
+    margin: 10px 0 4px;
     padding: 0;
-    margin: 24px 0;
-    background-color: #eaecef;
-    border: 0;
-  }
-
-  /* Paragraph styles */
-  .post-body :global(p) {
-    margin-top: 0;
-    margin-bottom: 16px;
-  }
-
-  /* Default blockquote styles */
-  .post-body :global(blockquote):not(.note):not(.primary):not(.success):not(.info):not(.warning):not(.danger):not(.flat) {
-    padding: 0 1em;
-    color: #6a737d;
-    border-left: 0.25em solid #eaecef;
-    margin: 16px 0;
-  }
-  .post-body :global(blockquote):not(.note):not(.primary):not(.success):not(.info):not(.warning):not(.danger):not(.flat) > :first-child {
-    margin-top: 0;
-  }
-  .post-body :global(blockquote):not(.note):not(.primary):not(.success):not(.info):not(.warning):not(.danger):not(.flat) > :last-child {
-    margin-bottom: 0;
-  }
-
-  /* Table styles */
-  .post-body :global(table) {
-    border-collapse: collapse;
-    empty-cells: show;
-    margin-bottom: 16px;
-    border-spacing: 0;
-    display: table;
-    width: 100%;
-    overflow-x: auto;
-  }
-  .post-body :global(table tr) {
-    background-color: #fafbfc;
-    border-top: 1px solid #c6cbd1;
-    display: table-row;
-  }
-  .post-body :global(table td),
-  .post-body :global(table th) {
-    padding: 6px 13px;
-    border: 1px solid #dfe2e5;
-    word-break: normal;
-    display: table-cell;
-  }
-  .post-body :global(table th) {
-    font-weight: 600;
-  }
-  .post-body :global(table tbody tr:nth-child(2n)) {
-    background-color: #fff;
-  }
-
-  /* 行内代码样式（由 NextLayout 统一控制，这里不重复定义） */
-
-  /* 代码块样式（由 NextLayout 统一控制，这里只保留间距） */
-  .post-body :global(pre) {
-    margin: 1.5em 0;
-  }
-
-  /* =========================================
-   * Starlight 风格 Aside 容器
-     *
-     * HTML 结构由 remark-custom-blockquotes.js 生成：
-     *   <aside class="aside aside-note" data-aside-title="Note" data-aside-icon="...">
-     *     <!-- 原始 Markdown 渲染后的内容 -->
-     *   </aside>
-     *
-     * 标题和图标通过 CSS ::before 伪元素生成，保持 HTML 简洁。
-     * ========================================= */
-  .post-body :global(.aside) {
-    margin: 28px 0 !important;
-    padding: 0 !important;
-    border: 1px solid var(--aside-border, #e5e7eb);
-    border-left: 4px solid var(--aside-accent, #6b7280);
-    border-radius: 8px;
-    background: var(--aside-bg, #f9fafb);
-    overflow: hidden;
-    font-style: normal !important; /* 覆盖默认 blockquote 斜体 */
-  }
-
-  /* 头部栏：图标 + 标题（通过 ::before 插入） */
-  .post-body :global(.aside)::before {
+    list-style: none;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 8px;
-    padding: 10px 16px;
-    background: var(--aside-accent-bg, transparent);
-    color: var(--aside-accent, #6b7280);
-    font-weight: 700;
-    font-size: 0.95em;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    border-bottom: 1px solid var(--aside-border, #e5e7eb);
   }
 
-  /* 内容区 */
-  .post-body :global(.aside) > :global(*) {
-    margin: 16px 16px !important;
+  /* ===== 正文标题锚点复制（#）与可放大图片 ===== */
+  :global(.post-body h2),
+  :global(.post-body h3) {
+    position: relative;
+    scroll-margin-top: 84px;
   }
 
-  .post-body :global(.aside) > :global(*:first-child) {
-    margin-top: 16px !important;
-  }
-
-  .post-body :global(.aside) > :global(*:last-child) {
-    margin-bottom: 16px !important;
-  }
-
-  /* --- note（蓝灰，信息） --- */
-  .post-body :global(.aside-note) {
-    --aside-accent: #2563eb;
-    --aside-accent-bg: #eff6ff;
-    --aside-bg: #f8fafc;
-    --aside-border: #dbeafe;
-  }
-  .post-body :global(.aside-note)::before {
-    content: "\f05a" "\00a0" "Note";  /* fa-info-circle + 空格 + 标题 */
-    font-family: 'Font Awesome 6 Free', sans-serif;
-    font-weight: 900;
-  }
-
-  /* --- tip（绿色，技巧） --- */
-  .post-body :global(.aside-tip) {
-    --aside-accent: #16a34a;
-    --aside-accent-bg: #f0fdf4;
-    --aside-bg: #f8fdf9;
-    --aside-border: #dcfce7;
-  }
-  .post-body :global(.aside-tip)::before {
-    content: "\f0eb" "\00a0" "Tip";  /* fa-lightbulb */
-    font-family: 'Font Awesome 6 Free', sans-serif;
-    font-weight: 900;
-  }
-
-  /* --- caution（橙色，注意） --- */
-  .post-body :global(.aside-caution) {
-    --aside-accent: #d97706;
-    --aside-accent-bg: #fffbeb;
-    --aside-bg: #fffdf5;
-    --aside-border: #fef3c7;
-  }
-  .post-body :global(.aside-caution)::before {
-    content: "\f071" "\00a0" "Caution";  /* fa-triangle-exclamation */
-    font-family: 'Font Awesome 6 Free', sans-serif;
-    font-weight: 900;
-  }
-
-  /* --- danger（红色，危险） --- */
-  .post-body :global(.aside-danger) {
-    --aside-accent: #dc2626;
-    --aside-accent-bg: #fef2f2;
-    --aside-bg: #fffafa;
-    --aside-border: #fee2e2;
-  }
-  .post-body :global(.aside-danger)::before {
-    content: "\f06a" "\00a0" "Danger";  /* fa-circle-exclamation */
-    font-family: 'Font Awesome 6 Free', sans-serif;
-    font-weight: 900;
-  }
-
-  /* Post Tags Styles */
-  .post-tags {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-top: 12px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid #eee;
-  }
-
-  .tag-item {
+  :global(.heading-anchor-btn) {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 10px;
-    font-size: 13px;
-    color: #555;
-    text-decoration: none;
-    background: #f5f5f5;
-    border-radius: 12px;
-    transition: all 0.3s;
+    margin-left: 8px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: rgba(168, 200, 255, 0.45);
+    font-family: var(--font-num-display), var(--font-mono);
+    font-size: 0.72em;
+    font-weight: 500;
+    vertical-align: middle;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 180ms ease, color 180ms ease;
   }
 
-  .tag-item:hover {
-    background: #e0e0e0;
-    color: #222;
+  :global(.post-body h2:hover .heading-anchor-btn),
+  :global(.post-body h3:hover .heading-anchor-btn),
+  :global(.heading-anchor-btn:focus-visible),
+  :global(.heading-anchor-btn.is-copied) {
+    opacity: 1;
   }
 
-  .tag-item i {
-    font-size: 11px;
+  :global(.heading-anchor-btn:hover),
+  :global(.heading-anchor-btn.is-copied) {
+    color: #ffe3b3;
   }
 
-  /* Post Navigation Styles */
-  .post-navigation {
+  :global(.post-body img) {
+    cursor: zoom-in;
+    transition: border-color 220ms ease, transform 220ms ease;
+  }
+
+  :global(.post-body img:hover) {
+    border-color: rgba(255, 224, 172, 0.42);
+  }
+
+  /* ===== 图片放大灯箱 ===== */
+  .article-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-top: 18px;
-    padding-top: 18px;
+    justify-content: center;
+    padding: 28px 20px;
+    background: rgba(2, 3, 5, 0.92);
+    backdrop-filter: blur(10px);
+    opacity: 0;
+    transition: opacity 200ms ease;
   }
 
-  .nav-btn {
+  .article-lightbox[hidden] {
+    display: none;
+  }
+
+  .article-lightbox.is-open {
+    opacity: 1;
+  }
+
+  .article-lightbox-close {
+    position: fixed;
+    top: 18px;
+    right: 22px;
+    width: 38px;
+    height: 38px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(10, 12, 18, 0.78);
+    color: #e6e6e6;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    transition: border-color 180ms ease, color 180ms ease;
+  }
+
+  .article-lightbox-close:hover {
+    border-color: rgba(255, 224, 172, 0.55);
+    color: #ffe3b3;
+  }
+
+  .article-lightbox-figure {
+    margin: 0;
+    max-width: min(94vw, 1280px);
+    max-height: 88vh;
     display: flex;
     flex-direction: column;
     align-items: center;
-    text-decoration: none;
-    transition: color 0.3s;
-    max-width: 250px;
+    gap: 12px;
   }
 
-  .nav-btn:hover {
-    color: #555;
+  .article-lightbox-img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(88vh - 36px);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border: 1px solid rgba(255, 224, 172, 0.24);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    cursor: zoom-out;
   }
 
-  .prev-btn {
-    align-self: flex-start;
+  .article-lightbox-caption {
+    font-size: 12.5px;
+    letter-spacing: 0.04em;
+    color: rgba(210, 214, 224, 0.78);
+    text-align: center;
   }
 
-  .next-btn {
-    align-self: flex-end;
-  }
-
-  .nav-label {
-    font-size: 14px;
-    font-weight: bold;
-    color: #222;
-    text-decoration: underline;
-    margin-bottom: 4px;
-  }
-
-  .nav-title {
-    font-size: 12px;
-    color: #666;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 200px;
-  }
-
-  /* Comment section styles */
-  .comment-section {
-    margin-top: 64px !important;
-    padding-top: 0 !important;
-    padding-bottom: 0 !important;
-  }
-
-  .comment-block {
-    padding: 25px 42px;
-    background: #fff;
-    border-radius: 0;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    opacity: 0;
-    animation: fadeIn 0.5s ease forwards;
-    margin: 0 !important;
-  }
-
-  /* Giscus 容器调整 */
-  :global(.giscus-frame) {
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-
-  :global(.giscus-container) {
-    margin: 0 !important;
-    padding: 0 !important;
+  @media (max-width: 639px) {
+    .monograph-drop-thread {
+      height: 36px;
+    }
   }
 </style>
+
+<script>
+  let articleCleanup: (() => void) | null = null;
+
+  function initArticleEnhancements() {
+    articleCleanup?.();
+    articleCleanup = null;
+
+    const postBody = document.querySelector<HTMLElement>('.post-body');
+    if (!postBody) return;
+
+    const cleanups: Array<() => void> = [];
+
+    // 1) 为二级/三级标题注入静谧 `#` 锚点复制按钮
+    const headingEls = Array.from(postBody.querySelectorAll<HTMLElement>('h2[id], h3[id]'));
+    headingEls.forEach((el) => {
+      if (el.querySelector('.heading-anchor-btn')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'heading-anchor-btn';
+      btn.textContent = '#';
+      btn.setAttribute('aria-label', `复制「${el.textContent?.trim() || '本节'}」链接`);
+
+      const onClick = async (e: MouseEvent) => {
+        e.preventDefault();
+        const url = `${window.location.origin}${window.location.pathname}#${encodeURIComponent(el.id)}`;
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch {
+          // 降级直接更新地址栏锚点
+        }
+        history.replaceState(null, '', `#${encodeURIComponent(el.id)}`);
+        btn.textContent = '✓ 已复制';
+        btn.classList.add('is-copied');
+        window.setTimeout(() => {
+          btn.textContent = '#';
+          btn.classList.remove('is-copied');
+        }, 1600);
+      };
+      btn.addEventListener('click', onClick);
+      cleanups.push(() => btn.removeEventListener('click', onClick));
+      el.appendChild(btn);
+    });
+
+    // 2) 右侧目录实时滚动高亮 + 移动端点击跳转后自动收起
+    const tocLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.article-toc-link[data-toc-slug]'));
+    if (tocLinks.length > 0 && headingEls.length > 0) {
+      const setActive = (slug: string) => {
+        tocLinks.forEach((link) => {
+          link.classList.toggle('is-active', link.dataset.tocSlug === slug);
+        });
+      };
+
+      const io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((entry) => entry.isIntersecting)
+            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible[0]?.target.id) {
+            setActive(visible[0].target.id);
+          }
+        },
+        { rootMargin: '-80px 0px -65% 0px', threshold: 0 },
+      );
+      headingEls.forEach((h) => io.observe(h));
+      cleanups.push(() => io.disconnect());
+
+      if (headingEls[0]?.id) setActive(headingEls[0].id);
+
+      const mobileDetails = document.querySelector<HTMLDetailsElement>('.article-toc-mobile');
+      tocLinks.forEach((link) => {
+        const onTocClick = () => {
+          if (mobileDetails?.open) mobileDetails.open = false;
+        };
+        link.addEventListener('click', onTocClick);
+        cleanups.push(() => link.removeEventListener('click', onTocClick));
+      });
+    }
+
+    // 3) 正文图片点击放大灯箱
+    const lightbox = document.getElementById('article-lightbox');
+    const lbImg = document.getElementById('article-lightbox-img') as HTMLImageElement | null;
+    const lbCap = document.getElementById('article-lightbox-caption');
+    const lbClose = document.getElementById('article-lightbox-close');
+
+    if (lightbox && lbImg && lbCap) {
+      const closeLightbox = () => {
+        lightbox.classList.remove('is-open');
+        window.setTimeout(() => {
+          if (!lightbox.classList.contains('is-open')) {
+            lightbox.hidden = true;
+            lbImg.src = '';
+          }
+        }, 180);
+      };
+
+      const openLightbox = (src: string, alt: string) => {
+        lbImg.src = src;
+        lbImg.alt = alt;
+        lbCap.textContent = alt;
+        lbCap.style.display = alt ? 'block' : 'none';
+        lightbox.hidden = false;
+        requestAnimationFrame(() => lightbox.classList.add('is-open'));
+      };
+
+      const imgs = Array.from(postBody.querySelectorAll<HTMLImageElement>('img'));
+      imgs.forEach((img) => {
+        const onImgClick = () => {
+          if (!img.currentSrc && !img.src) return;
+          openLightbox(img.currentSrc || img.src, img.alt || '');
+        };
+        img.addEventListener('click', onImgClick);
+        cleanups.push(() => img.removeEventListener('click', onImgClick));
+      });
+
+      const onBackdropClick = (e: MouseEvent) => {
+        if (e.target === lightbox || e.target === lbImg || e.target === lbClose) {
+          closeLightbox();
+        }
+      };
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && !lightbox.hidden) closeLightbox();
+      };
+      lightbox.addEventListener('click', onBackdropClick);
+      window.addEventListener('keydown', onKeyDown);
+      cleanups.push(() => {
+        lightbox.removeEventListener('click', onBackdropClick);
+        window.removeEventListener('keydown', onKeyDown);
+      });
+    }
+
+    articleCleanup = () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }
+
+  document.addEventListener('astro:page-load', initArticleEnhancements);
+  document.addEventListener('astro:before-swap', () => {
+    articleCleanup?.();
+    articleCleanup = null;
+  });
+</script>

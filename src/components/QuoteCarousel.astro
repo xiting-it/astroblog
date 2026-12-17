@@ -1,0 +1,116 @@
+---
+/**
+ * 引言轮播（OpenAI 证言轮播同款）。
+ *
+ * 一次只显示一条，左右箭头 + 指示器切换，键盘方向键可用。
+ * 不做自动播放——引文需要时间读，自动切走反而糟。
+ */
+
+interface Quote {
+  text: string;
+  author: string;
+  role?: string;
+}
+
+interface Props {
+  quotes: Quote[];
+  title?: string;
+}
+
+const { quotes, title } = Astro.props;
+---
+
+{quotes.length > 0 && (
+  <section class="mx-auto mt-24 max-w-4xl px-6" data-reveal>
+    {title && (
+      <div class="mb-7 flex items-baseline justify-between border-b border-white/10 pb-4">
+        <h2 class="text-[15px] font-medium text-ink-100">{title}</h2>
+        <span class="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-500">Quotes</span>
+      </div>
+    )}
+
+    <div class="quote-carousel" data-quote-carousel>
+      {quotes.map((quote, index) => (
+        <figure
+          data-quote
+          data-index={index}
+          class="hidden flex-col gap-6 rounded-xl border border-white/10 bg-white/[0.03] backdrop-blur-[6px] p-8 sm:p-10"
+        >
+          <blockquote class="text-[18px] leading-[1.7] text-ink-100 sm:text-[20px]">
+            「{quote.text}」
+          </blockquote>
+          <figcaption class="flex items-center gap-3 text-[13px]">
+            <span class="h-px w-6 bg-gradient-to-r from-[#9dc5ff]/80 to-transparent"></span>
+            <span class="text-ink-100">{quote.author}</span>
+            {quote.role && <span class="text-ink-400">· {quote.role}</span>}
+          </figcaption>
+        </figure>
+      ))}
+
+      {quotes.length > 1 && (
+        <div class="mt-5 flex items-center justify-between">
+          <span class="font-mono text-[11px] text-ink-400" data-quote-counter>
+            1 of {quotes.length}
+          </span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-quote-prev
+              aria-label="上一条引言"
+              class="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-ink-200 transition-colors hover:border-[#b8d6ff]/35 hover:text-[#edf5ff]"
+            >
+              <i class="fa-solid fa-arrow-left text-[11px]"></i>
+            </button>
+            <button
+              type="button"
+              data-quote-next
+              aria-label="下一条引言"
+              class="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-ink-200 transition-colors hover:border-[#b8d6ff]/35 hover:text-[#edf5ff]"
+            >
+              <i class="fa-solid fa-arrow-right text-[11px]"></i>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  </section>
+)}
+
+<style>
+  [data-quote].is-active {
+    display: flex;
+  }
+</style>
+
+<script>
+  function initQuoteCarousel() {
+    document.querySelectorAll<HTMLElement>('[data-quote-carousel]').forEach((root) => {
+      if (root.dataset.bound === 'true') return;
+      root.dataset.bound = 'true';
+
+      const quotes = Array.from(root.querySelectorAll<HTMLElement>('[data-quote]'));
+      const counter = root.querySelector<HTMLElement>('[data-quote-counter]');
+      if (quotes.length === 0) return;
+
+      let active = 0;
+
+      function show(index: number) {
+        active = (index + quotes.length) % quotes.length;
+        quotes.forEach((quote, i) => quote.classList.toggle('is-active', i === active));
+        if (counter) counter.textContent = `${active + 1} of ${quotes.length}`;
+      }
+
+      root.querySelector('[data-quote-prev]')?.addEventListener('click', () => show(active - 1));
+      root.querySelector('[data-quote-next]')?.addEventListener('click', () => show(active + 1));
+
+      root.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowLeft') show(active - 1);
+        if (event.key === 'ArrowRight') show(active + 1);
+      });
+
+      show(0);
+    });
+  }
+
+  document.addEventListener('astro:page-load', initQuoteCarousel);
+</script>

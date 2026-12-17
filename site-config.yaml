@@ -4,34 +4,13 @@ site:
   keywords: 'Xiting,blog,Agent,LLM,macOS,Astro'
   author: 'Xiting'
 
-background:
-  mode: 'mp4'
-  player:
-    enabled: false
-    container_id: ''
-    user_id: 0
-    vcode: ''
-    auto_play: true
-  png:
-    url: 'https://a1.boltp.com/2026/05/06/69fb579073a05.png'
-    opacity: 0.85
-    size: 'cover'
-    position: 'center'
-    attachment: 'fixed'
-  mp4:
-    url: 'https://pan.xitingit.top/KKOVO%20-%20Compressed%20with%20FlexClip.mp4'
-    opacity: 0.85
-    autoplay: true
-    loop: true
-    muted: true
-
 header:
   title: "Xiting's Blog"
   subtitle: 'Stay Hungry, Stay Foolish'
 
 navigation:
-  - name: '首页'
-    url: '/'
+  - name: '主页'
+    url: '/home'
   - name: '归档'
     url: '/archive'
   - name: '分类'
@@ -45,7 +24,7 @@ search:
   enabled: true
   placeholder: '搜索文章...'
 
-# Giscus 评论系统
+# Giscus 评论系统（全站只用暗色主题，不做亮/暗切换）
 # 配置生成：https://giscus.app/zh-CN
 comment:
   enabled: true
@@ -58,5 +37,4 @@ comment:
     reactionsEnabled: true
     inputPosition: 'bottom'
     lang: 'zh-CN'
-    theme: 'light_tritanopia'           # 亮色主题
-    darkTheme: 'dark_tritanopia'        # 暗色主题
+    theme: 'dark_tritanopia'

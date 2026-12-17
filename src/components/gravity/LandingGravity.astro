@@ -1,0 +1,86 @@
+---
+/**
+ * 落地页的 WebGL 场景挂载点。
+ *
+ * 真正的 Three.js 场景在客户端脚本里按需初始化：
+ * 场景代码本身不小，只在落地页加载，内页不受影响。
+ * 移动端 / WebGL 不可用时保留一层静态 CSS 视觉。
+ */
+---
+
+<div
+  data-gravity-root
+  class="gravity-viewport absolute inset-0 h-full w-full"
+  aria-hidden="true"
+>
+  <!-- 降级视觉：纯 CSS 的吸积盘 + 视界 -->
+  <div class="gravity-fallback">
+    <div class="gravity-fallback-disk"></div>
+    <div class="gravity-fallback-horizon"></div>
+  </div>
+</div>
+
+<style>
+  .gravity-viewport {
+    contain: strict;
+  }
+
+  /* 只有在场景没跑起来时，才把 CSS 降级层露出来 */
+  .gravity-viewport:not([data-fallback='true']) .gravity-fallback {
+    opacity: 0;
+  }
+
+  .gravity-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 800ms ease;
+  }
+
+  .gravity-fallback-disk {
+    position: absolute;
+    width: min(120vmin, 900px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: conic-gradient(
+      from 0deg,
+      rgba(244, 222, 179, 0.55),
+      rgba(120, 110, 90, 0.12) 25%,
+      rgba(244, 222, 179, 0.55) 50%,
+      rgba(120, 110, 90, 0.12) 75%,
+      rgba(244, 222, 179, 0.55) 100%
+    );
+    filter: blur(22px);
+    transform: rotateX(74deg) scaleY(0.42);
+    animation: gravity-fallback-spin 60s linear infinite;
+  }
+
+  .gravity-fallback-horizon {
+    position: relative;
+    width: min(26vmin, 210px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #000;
+    box-shadow:
+      0 0 0 1px rgba(255, 236, 200, 0.55),
+      0 0 40px 8px rgba(255, 226, 170, 0.22),
+      0 0 120px 30px rgba(255, 210, 140, 0.08);
+  }
+
+  @keyframes gravity-fallback-spin {
+    from {
+      transform: rotateX(74deg) scaleY(0.42) rotate(0deg);
+    }
+    to {
+      transform: rotateX(74deg) scaleY(0.42) rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gravity-fallback-disk {
+      animation: none;
+    }
+  }
+</style>

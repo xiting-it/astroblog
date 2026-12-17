@@ -1,160 +1,120 @@
 ---
-import NextLayout from '../layouts/NextLayout.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import KineticTopology from '../components/KineticTopology.astro';
 import { getCollection } from 'astro:content';
 
-// Get all posts from content collection
 const allPosts = (await getCollection('blog'))
-  .filter(post => post.data.draft !== true)
+  .filter((post) => post.data.draft !== true)
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
-// Group posts by year and month
-const groupedPosts = allPosts.reduce((acc, post) => {
-  const date = post.data.pubDate;
-  const year = date.getFullYear();
-  const month = date.toLocaleDateString('zh-CN', { month: 'long' });
+const groupedPosts = allPosts.reduce(
+  (acc, post) => {
+    const date = post.data.pubDate;
+    const year = date.getFullYear();
+    const monthNum = date.getMonth() + 1;
+    const monthKey = String(monthNum).padStart(2, '0');
 
-  if (!acc[year]) {
-    acc[year] = {};
-  }
-  if (!acc[year][month]) {
-    acc[year][month] = [];
-  }
-  acc[year][month].push(post);
+    if (!acc[year]) acc[year] = {};
+    if (!acc[year][monthKey]) acc[year][monthKey] = [];
+    acc[year][monthKey].push(post);
 
-  return acc;
-}, {} as Record<number, Record<string, typeof allPosts>>);
+    return acc;
+  },
+  {} as Record<number, Record<string, typeof allPosts>>,
+);
+
+const years = Object.entries(groupedPosts).sort(([a], [b]) => Number(b) - Number(a));
 ---
 
-<NextLayout title="归档">
-  <div class="archive-page">
-    <div class="archive-inner">
-      <h1 class="archive-title">文章归档</h1>
+<BaseLayout title="归档">
+  <section class="monograph-stage-page">
+    <div class="monograph-stage-grid monograph-stage-grid--wide">
+      <div class="monograph-stage-content">
+        <header data-reveal>
+          <p class="monograph-sig">Chronology</p>
+          <h1 class="monograph-title">文章归档</h1>
+          <p class="monograph-meta">共收录 {allPosts.length} 篇记录 ／ 内外无界时间轴</p>
+          <div class="monograph-tick" aria-hidden="true"></div>
+        </header>
 
-      {Object.keys(groupedPosts).length === 0 ? (
-        <div class="archive-empty">
-          <p>还没有文章</p>
+        <div class="mt-10">
+          {years.length === 0 ? (
+            <p class="py-16 text-center text-ink-400">还没有文章</p>
+          ) : (
+            <div class="flex flex-col gap-12">
+              {years.map(([year, months]) => {
+                const sortedMonths = Object.entries(months).sort(([a], [b]) => Number(b) - Number(a));
+                return (
+                  <div class="grid grid-cols-1 gap-4 sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-7" data-reveal>
+                    <h2
+                      class="m-0 text-[30px] font-semibold leading-none tabular-nums tracking-[-0.02em] text-ink-100 sm:pt-1"
+                      style="font-family: var(--font-num-display), var(--font-sans);"
+                    >
+                      {year}
+                    </h2>
+
+                    <div class="relative border-l border-white/[0.09] pl-5 sm:pl-6">
+                      {sortedMonths.map(([monthKey, posts], mIdx) => (
+                        <div class:list={[mIdx > 0 && 'mt-7']}>
+                          <div class="relative mb-2 flex items-center">
+                            <span
+                              class="absolute -left-[22.5px] h-1 w-1 rounded-full bg-[#ffe6b8] sm:-left-[26.5px]"
+                              aria-hidden="true"
+                            ></span>
+                            <h3
+                              class="m-0 text-[13px] font-medium tabular-nums tracking-[0.16em] text-ink-400"
+                              style="font-family: var(--font-num-display), var(--font-sans);"
+                            >
+                              {monthKey} 月
+                            </h3>
+                          </div>
+
+                          <ul class="m-0 flex list-none flex-col p-0">
+                            {posts.map((post) => {
+                              const day = String(post.data.pubDate.getDate()).padStart(2, '0');
+                              return (
+                                <li>
+                                  <a href={`/blog/${post.id}/`} class="silk-dir-row group min-h-[48px] py-2.5">
+                                    <span class="silk-pin-slot" aria-hidden="true">
+                                      <span class="silk-pin-dot"></span>
+                                    </span>
+                                    <span
+                                      class="w-[50px] shrink-0 text-[13px] tabular-nums tracking-[0.06em] text-ink-400"
+                                      style="font-family: var(--font-num-display), var(--font-sans);"
+                                    >
+                                      {monthKey}.{day}
+                                    </span>
+                                    <span
+                                      class="min-w-0 flex-1 text-[16.5px] leading-snug text-ink-200 transition-colors group-hover:text-white"
+                                      style="font-family: var(--font-serif-display);"
+                                    >
+                                      {post.data.title}
+                                    </span>
+                                    <span class="silk-dir-arrow" aria-hidden="true">→</span>
+                                  </a>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      ) : (
-        <div class="archive-list">
-          {Object.entries(groupedPosts)
-            .sort(([a], [b]) => Number(b) - Number(a))
-            .map(([year, months]) => (
-              <div class="archive-year">
-                <h2 class="year-title">{year}</h2>
-                <div class="year-content">
-                  {Object.entries(months)
-                    .sort(([, a], [, b]) => {
-                      const monthA = new Date(a[0].data.pubDate).getMonth();
-                      const monthB = new Date(b[0].data.pubDate).getMonth();
-                      return monthB - monthA;
-                    })
-                    .map(([month, posts]) => (
-                      <div class="archive-month">
-                        <h3 class="month-title">{month}</h3>
-                        <ul class="month-posts">
-                          {posts.map((post) => (
-                            <li class="post-item">
-                              <a href={`/blog/${post.id}/`} class="post-link">
-                                <span class="post-date">
-                                  {post.data.pubDate.getDate()}日
-                                </span>
-                                <span class="post-title">{post.data.title}</span>
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            ))}
-        </div>
-      )}
+      </div>
+
+      <aside class="monograph-stage-visual" aria-label="克莱因瓶动态流形雕塑">
+        <KineticTopology
+          kind="klein"
+          label="KLEIN MANIFOLD"
+          monumental
+          class="monograph-stage-canvas"
+        />
+      </aside>
     </div>
-  </div>
-</NextLayout>
-
-<style>
-  .archive-page {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 40px 20px;
-  }
-
-  .archive-inner {
-    background: #fff;
-    padding: 40px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  }
-
-  .archive-title {
-    font-size: 28px;
-    font-weight: 700;
-    margin: 0 0 30px;
-    color: #222;
-  }
-
-  .archive-empty {
-    text-align: center;
-    padding: 40px 0;
-    color: #999;
-  }
-
-  .archive-year {
-    margin-bottom: 30px;
-  }
-
-  .year-title {
-    font-size: 22px;
-    font-weight: 600;
-    margin: 0 0 15px;
-    color: #222;
-  }
-
-  .year-content {
-    margin-left: 0;
-  }
-
-  .archive-month {
-    margin-bottom: 20px;
-  }
-
-  .month-title {
-    font-size: 16px;
-    font-weight: 500;
-    margin: 0 0 10px;
-    color: #555;
-  }
-
-  .month-posts {
-    list-style: none;
-    margin: 0;
-    padding: 0 0 0 15px;
-  }
-
-  .post-item {
-    margin: 8px 0;
-  }
-
-  .post-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: #666;
-    text-decoration: none;
-    transition: color 0.3s;
-  }
-
-  .post-link:hover {
-    color: #222;
-  }
-
-  .post-date {
-    color: #999;
-    font-size: 14px;
-  }
-
-  .post-title {
-    color: #333;
-  }
-</style>
+  </section>
+</BaseLayout>

@@ -1,0 +1,872 @@
+---
+/**
+ * 首页：《光的装订线》（Bound by Light）
+ *
+ * 概念与构图（GPT-6.3-Astra 自由发挥方案）：
+ *   - 穿越黑洞门户抵达彼岸后，被拉伸的蓝白光束化作装订 Xiting 个人刊物的连续三维光学装订线
+ *   - 6 篇文章以左右交替书页节奏自然排布；224 缕焦散蓝白光丝与淡蓝宝石折光膜在文章间翻折、
+ *     收束成极亮冰白针尖，并在每段光褶中暗藏对应文章的折射汉字（洞 · 灰 · 令 · 念 · 转 · 星）
+ *   - 首帧自带同数学方程预渲染的轻量化 SVG 底图，首帧 WebGL 完成后 180ms 丝滑淡入；
+ *     支持 prefers-reduced-motion / 无 WebGL 静态优雅降级与移动端左缘折叠构图
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+import { loadConfig } from '../lib/config';
+
+const config = loadConfig();
+
+const rawPosts = (await getCollection('blog'))
+  .filter((post) => post.data.draft !== true)
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+const curatedOrder = [
+  'threejs-blackhole-notes',
+  'minimal-color-palette',
+  'terminal-aesthetics',
+  'aiabstract',
+  'gsap-page-transitions',
+  'starlight-style-test',
+];
+
+const sortedPosts = [...rawPosts].sort((a, b) => {
+  const rankA = curatedOrder.findIndex((slug) => a.id.includes(slug));
+  const rankB = curatedOrder.findIndex((slug) => b.id.includes(slug));
+  const normA = rankA === -1 ? 99 : rankA;
+  const normB = rankB === -1 ? 99 : rankB;
+  if (normA !== normB) return normA - normB;
+  return b.data.pubDate.valueOf() - a.data.pubDate.valueOf();
+});
+
+const formatDate = (date: Date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}.${m}.${d}`;
+};
+
+interface DisplaySpec {
+  lines: string[];
+  deck: string;
+  glyph: string;
+}
+
+const displayMap: Record<string, DisplaySpec> = {
+  'threejs-blackhole-notes': {
+    lines: ['用 Three.js 做一个', '还看得过去的黑洞'],
+    deck: '从吸积盘到引力透镜，记录一个黑洞的诞生。',
+    glyph: '洞',
+  },
+  'minimal-color-palette': {
+    lines: ['灰度阶梯：', '一种克制的配色方法论'],
+    deck: '只用灰度与极少的高光，建立界面的层次。',
+    glyph: '灰',
+  },
+  'terminal-aesthetics': {
+    lines: ['为什么我迷恋', '命令行审美'],
+    deck: '关于信息密度、确定性，以及终端的魅力。',
+    glyph: '令',
+  },
+  aiabstract: {
+    lines: ['【LLM&SKILL&Agent', '&MCP&...】概念速查'],
+    deck: '用尽量少的官话，解释正在发生的 AI 变化。',
+    glyph: '念',
+  },
+  'gsap-page-transitions': {
+    lines: ['GSAP 配合 Astro', 'ClientRouter 做无缝转场'],
+    deck: '页面切换的时机、动画与那些容易踩的坑。',
+    glyph: '转',
+  },
+  'starlight-style-test': {
+    lines: ['Starlight 风格测试'],
+    deck: '字体、代码块、配色与内容组件的排版实验。',
+    glyph: '星',
+  },
+};
+
+/** 将中文行里的拉丁技术词拆出以便单独应用 Space Grotesk 500 (.91em, -0.025em tracking) */
+function splitLatinRuns(line: string): Array<{ text: string; latin: boolean }> {
+  const parts = line.split(/([A-Za-z0-9.&_-]+(?:\s+[A-Za-z0-9.&_-]+)*)/g).filter(Boolean);
+  return parts.map((text) => ({
+    text,
+    latin: /^[A-Za-z0-9.&_\-\s]+$/.test(text),
+  }));
+}
+
+const featuredEssays = sortedPosts.slice(0, 6).map((post, i) => {
+  const matchedKey = Object.keys(displayMap).find((k) => post.id.includes(k));
+  const spec = matchedKey ? displayMap[matchedKey] : null;
+  const lines = spec ? spec.lines : [post.data.title];
+  return {
+    idx: i,
+    side: i % 2 === 0 ? ('left' as const) : ('right' as const),
+    title: post.data.title,
+    lineRuns: lines.map(splitLatinRuns),
+    deck: spec?.deck ?? post.data.description ?? '',
+    date: formatDate(post.data.pubDate),
+    category: post.data.category ?? '随笔',
+    url: `/blog/${post.id}/`,
+  };
+});
+
+// ============================================================================
+// 服务端预生成同源三次贝塞尔 SVG 底图（每段 18 条代表性光丝，首帧 0ms 即显 + 无障碍降级）
+// 坐标系：viewBox 0..1000 宽 × 6 个等高单位（每段 100 单位，第 k 篇绑定点 y = 50 + k * 100）
+// ============================================================================
+interface SvgStroke {
+  d: string;
+  stroke: string;
+  opacity: string;
+  width: string;
+}
+
+const SVG_V_SAMPLES = Array.from({ length: 18 }, (_, i) => {
+  const q = (i + 0.5) / 18;
+  const u = 2 * q - 1;
+  return Math.sign(u) * Math.pow(Math.abs(u), 1.35);
+});
+const SVG_PRINCIPALS = new Set([2, 6, 8, 9, 12, 15]);
+
+function buildDesktopSvgStrokes(essayCount: number): SvgStroke[] {
+  const strokes: SvgStroke[] = [];
+  const rowH = 100;
+  const W = 1000;
+
+  const pushBezier = (
+    p0: [number, number],
+    p1: [number, number],
+    p2: [number, number],
+    p3: [number, number],
+    isMain: boolean,
+    idx: number,
+  ) => {
+    strokes.push({
+      d: `M ${p0[0].toFixed(1)} ${p0[1].toFixed(1)} C ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}, ${p3[0].toFixed(1)} ${p3[1].toFixed(1)}`,
+      stroke: isMain ? '#ffdca4' : idx % 3 === 0 ? '#7eaef8' : '#4a6da8',
+      opacity: isMain ? '0.72' : '0.22',
+      width: isMain ? '1.35' : '0.75',
+    });
+  };
+
+  for (let fold = 0; fold < essayCount - 1; fold++) {
+    const mirror = fold % 2 === 1;
+    const y0 = 50 + fold * rowH;
+    SVG_V_SAMPLES.forEach((v, i) => {
+      let x0 = 0.422;
+      let x1 = 1.62 + 0.34 * v;
+      let x2 = -0.43 - 0.26 * v;
+      let x3 = 0.578;
+      if (mirror) {
+        x0 = 1 - x0;
+        x1 = 1 - x1;
+        x2 = 1 - x2;
+        x3 = 1 - x3;
+      }
+      const y1 = y0 + (-0.16 + 0.34 * v) * rowH;
+      const y2 = y0 + (1.58 + 0.34 * v) * rowH;
+      pushBezier([x0 * W, y0], [x1 * W, y1], [x2 * W, y2], [x3 * W, y0 + rowH], SVG_PRINCIPALS.has(i), i);
+    });
+  }
+  return strokes;
+}
+
+function buildMobileSvgStrokes(essayCount: number): SvgStroke[] {
+  const strokes: SvgStroke[] = [];
+  const rowH = 100;
+  const W = 1000;
+  for (let fold = 0; fold < essayCount - 1; fold++) {
+    const leftToRight = fold % 2 === 0;
+    const xStart = (leftToRight ? 0.06 : 0.94) * W;
+    const xEnd = (leftToRight ? 0.94 : 0.06) * W;
+    const dir = leftToRight ? 1 : -1;
+    const yMid = (fold + 1) * rowH;
+    SVG_V_SAMPLES.filter((_, idx) => idx % 3 === 0).forEach((v, i) => {
+      const x1 = xStart + dir * (0.34 + 0.07 * v) * W;
+      const y1 = yMid - 10 + 7 * v;
+      const x2 = xEnd - dir * (0.34 - 0.07 * v) * W;
+      const y2 = yMid + 10 + 7 * v;
+      const isMain = i === 2 || i === 3;
+      strokes.push({
+        d: `M ${xStart.toFixed(1)} ${(yMid - 4).toFixed(1)} C ${x1.toFixed(1)} ${y1.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}, ${xEnd.toFixed(1)} ${(yMid + 4).toFixed(1)}`,
+        stroke: isMain ? '#ffdca4' : '#5e88cf',
+        opacity: isMain ? '0.58' : '0.20',
+        width: isMain ? '1.8' : '0.9',
+      });
+    });
+  }
+  return strokes;
+}
+
+const desktopSvgStrokes = buildDesktopSvgStrokes(featuredEssays.length);
+const mobileSvgStrokes = buildMobileSvgStrokes(featuredEssays.length);
+const svgTotalH = featuredEssays.length * 100;
+---
+
+<BaseLayout
+  title={config.site.title}
+  description={config.site.description}
+  customBackdrop
+  transparentNav
+>
+  <!-- 固定全屏 Three.js 《光的装订线》画布（绝不拦截点击事件，首帧完成后 180ms 淡入） -->
+  <div
+    id="home-cosmos-stage"
+    class="pointer-events-none fixed inset-0 z-0 opacity-0 transition-opacity duration-200"
+    aria-hidden="true"
+  ></div>
+
+  <!-- 居中刊物编辑主区域：F = min(92vw, 1600px) -->
+  <div id="binding-editorial-frame" class="binding-frame relative z-10 mx-auto">
+    <!-- 顶部极简刊头 Masthead -->
+    <header id="binding-masthead" class="binding-masthead">
+      <div class="masthead-identity">
+        <h1 class="masthead-signature">Xiting</h1>
+        <p class="masthead-bio">一个热爱 Agent 开发的学习者</p>
+      </div>
+      <div class="masthead-meta">
+        <span class="masthead-tag">随笔与实验</span>
+        <a href="/" class="masthead-portal-link" title="返回黑洞视界">
+          ← 黑洞视界
+        </a>
+      </div>
+    </header>
+
+    <!-- 六篇文章交替装订区（附同源预渲染 SVG 底图，首帧零闪烁 + 降级常驻） -->
+    <div class="binding-rows-wrap relative">
+      <!-- 桌面端同源 SVG 装订线底图 -->
+      <svg
+        id="home-binding-svg"
+        class="binding-svg-underlay hidden md:block"
+        viewBox={`0 0 1000 ${svgTotalH}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {desktopSvgStrokes.map((s) => (
+          <path d={s.d} fill="none" stroke={s.stroke} stroke-opacity={s.opacity} stroke-width={s.width} />
+        ))}
+      </svg>
+
+      <!-- 移动端同源 SVG 装订线底图 -->
+      <svg
+        id="home-binding-svg-mobile"
+        class="binding-svg-underlay block md:hidden"
+        viewBox={`0 0 1000 ${svgTotalH}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {mobileSvgStrokes.map((s) => (
+          <path d={s.d} fill="none" stroke={s.stroke} stroke-opacity={s.opacity} stroke-width={s.width} />
+        ))}
+      </svg>
+
+      <ol class="binding-grid" id="binding-article-list">
+        {featuredEssays.map((essay) => (
+          <li
+            class:list={['binding-row', `is-${essay.side}`, essay.idx === 0 ? 'is-active' : '']}
+            data-binding-article={String(essay.idx)}
+          >
+            <a
+              href={essay.url}
+              class="binding-link"
+              aria-label={essay.title}
+              data-binding-box
+            >
+              <div class="binding-meta">
+                <time datetime={essay.date}>{essay.date}</time>
+                <span class="binding-sep" aria-hidden="true">·</span>
+                <span>{essay.category}</span>
+              </div>
+
+              <h2 class="binding-title">
+                {essay.lineRuns.map((runs, li) => (
+                  <span class="binding-title-line">
+                    {runs.map((run) =>
+                      run.latin ? <span class="binding-latin">{run.text}</span> : run.text,
+                    )}
+                    {li < essay.lineRuns.length - 1 ? <br /> : null}
+                  </span>
+                ))}
+              </h2>
+
+              <p class="binding-deck">
+                <span>{essay.deck}</span>
+                <span class="binding-arrow" aria-hidden="true">→</span>
+              </p>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+
+    <!-- 书尾牌记 Colophon：最后一道光扇在此收束成一根垂直冰白细线，落点于归档链接上方 -->
+    <div id="binding-colophon" class="binding-colophon">
+      <div class="colophon-thread-fallback" aria-hidden="true"></div>
+      <a href="/archive" id="binding-end-marker" class="colophon-link">
+        <span>查看全部文章</span>
+        <span class="colophon-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  /* 本页彻底压暗底色至 #020305 并隐藏全局光标光晕，避免破坏暗场对比 */
+  :global(body.home-bound-by-light) {
+    background-color: #020305;
+  }
+
+  :global(body.home-bound-by-light #cursor-glow) {
+    opacity: 0 !important;
+    visibility: hidden;
+  }
+
+  .binding-frame {
+    width: min(92vw, 1600px);
+    padding-bottom: 18px;
+  }
+
+  /* ===== 刊头 Masthead ===== */
+  .binding-masthead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: clamp(132px, 17svh, 190px);
+    padding: 36px 3% 24px;
+  }
+
+  .masthead-identity {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+  }
+
+  .masthead-signature {
+    margin: 0;
+    font-family: var(--font-italic-sig);
+    font-style: italic;
+    font-weight: 500;
+    font-size: clamp(54px, 5.2vw, 76px);
+    line-height: 0.94;
+    letter-spacing: 0.015em;
+    color: #f0f0f0;
+  }
+
+  .masthead-bio {
+    margin: 0;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    color: #a5a5a5;
+  }
+
+  .masthead-meta {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding-bottom: 6px;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: #a5a5a5;
+  }
+
+  .masthead-portal-link {
+    font-family: var(--font-num-display), var(--font-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    color: rgba(255, 214, 152, 0.72);
+    transition: color 0.22s ease;
+  }
+
+  .masthead-portal-link:hover {
+    color: #ffe3b5;
+  }
+
+  /* ===== 同源预渲染 SVG 底图 ===== */
+  .binding-svg-underlay {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    transition: opacity 0.2s ease;
+  }
+
+  /* ===== 六行等高交替装订网格 ===== */
+  .binding-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-auto-rows: 1fr;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .binding-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: clamp(220px, 27svh, 320px);
+  }
+
+  .binding-row.is-left {
+    justify-content: flex-start;
+    padding-left: 2%;
+  }
+
+  .binding-row.is-right {
+    justify-content: flex-end;
+    padding-right: 2%;
+  }
+
+  .binding-link {
+    position: relative;
+    display: block;
+    width: 38%;
+    padding: 14px 0;
+    text-decoration: none;
+    outline: none;
+    border-radius: 2px;
+  }
+
+  .binding-row.is-left .binding-link {
+    text-align: right;
+  }
+
+  .binding-row.is-right .binding-link {
+    text-align: left;
+  }
+
+  .binding-link:focus-visible {
+    outline: 1px solid #ffffff;
+    outline-offset: 6px;
+  }
+
+  /* 真正 DOM 伪元素纯银白细线：从文字边缘指向 42.2% / 57.8% 装订针尖，悬停/传波时发射 140ms 细白扫光 */
+  .binding-link::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    height: 1px;
+    width: calc(5.79% - 8px);
+    min-width: 14px;
+    transform: translateY(-0.5px);
+    background-image:
+      linear-gradient(90deg, transparent 0%, rgba(255, 224, 166, 0.98) 50%, transparent 100%),
+      linear-gradient(90deg, rgba(168, 200, 255, 0.22), rgba(255, 232, 188, 0.9));
+    background-size: 9px 100%, 100% 100%;
+    background-repeat: no-repeat, no-repeat;
+    background-position: -14px 0, 0 0;
+    opacity: 0.56;
+    transition: opacity 0.22s ease;
+    pointer-events: none;
+  }
+
+  .binding-row.is-left .binding-link::after {
+    left: calc(100% + 8px);
+  }
+
+  .binding-row.is-right .binding-link::after {
+    right: calc(100% + 8px);
+    background-image:
+      linear-gradient(270deg, transparent 0%, rgba(255, 224, 166, 0.98) 50%, transparent 100%),
+      linear-gradient(270deg, rgba(168, 200, 255, 0.22), rgba(255, 232, 188, 0.9));
+    background-position: calc(100% + 14px) 0, 0 0;
+  }
+
+  .binding-row.is-active .binding-link::after,
+  .binding-link:hover::after,
+  .binding-link:focus-visible::after {
+    opacity: 1;
+  }
+
+  .binding-row.is-left .binding-link:hover::after,
+  .binding-row.is-left .binding-link:focus-visible::after,
+  .binding-row.is-left.is-pin-pulsing .binding-link::after {
+    animation: binding-sweep-left 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .binding-row.is-right .binding-link:hover::after,
+  .binding-row.is-right .binding-link:focus-visible::after,
+  .binding-row.is-right.is-pin-pulsing .binding-link::after {
+    animation: binding-sweep-right 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .binding-row.is-pin-pulsing .binding-link::after {
+    opacity: 1;
+  }
+
+  @keyframes binding-sweep-left {
+    0% {
+      background-position: -12px 0, 0 0;
+    }
+    100% {
+      background-position: calc(100% + 4px) 0, 0 0;
+    }
+  }
+
+  @keyframes binding-sweep-right {
+    0% {
+      background-position: calc(100% + 12px) 0, 0 0;
+    }
+    100% {
+      background-position: -4px 0, 0 0;
+    }
+  }
+
+  /* ===== 排版层次 ===== */
+  .binding-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-family: var(--font-num-display), var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: #a5a5a5;
+  }
+
+  .binding-sep {
+    opacity: 0.5;
+  }
+
+  .binding-title {
+    margin: 0;
+    font-family: var(--font-serif-display);
+    font-weight: 600;
+    font-size: clamp(28px, 2.55vw, 44px);
+    line-height: 1.35;
+    letter-spacing: 0.012em;
+    color: #eeeeee;
+    transition: color 0.22s ease;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  .binding-row.is-active .binding-title,
+  .binding-link:hover .binding-title,
+  .binding-link:focus-visible .binding-title {
+    color: #ffffff;
+  }
+
+  .binding-latin {
+    font-family: var(--font-num-display), var(--font-sans);
+    font-weight: 500;
+    font-size: 0.91em;
+    letter-spacing: -0.025em;
+  }
+
+  .binding-deck {
+    margin: 12px 0 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.8;
+    color: #b8b8b8;
+    max-width: 30em;
+  }
+
+  .binding-row.is-left .binding-deck {
+    margin-left: auto;
+  }
+
+  .binding-arrow {
+    display: inline-block;
+    margin-left: 8px;
+    font-family: var(--font-num-display), sans-serif;
+    color: #c8c8c8;
+    opacity: 0.72;
+    transform: translateX(0);
+    transition: transform 0.22s ease, opacity 0.22s ease, color 0.22s ease;
+  }
+
+  .binding-row.is-right .binding-arrow {
+    margin-left: 8px;
+  }
+
+  .binding-link:hover .binding-arrow,
+  .binding-link:focus-visible .binding-arrow {
+    opacity: 1;
+    color: #ffd79a;
+    transform: translateX(3px);
+  }
+
+  /* ===== 书尾牌记 Colophon ===== */
+  .binding-colophon {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 180px;
+    padding-top: 128px;
+  }
+
+  .colophon-thread-fallback {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 108px;
+    transform: translateX(-0.5px);
+    background: linear-gradient(180deg, rgba(142, 184, 255, 0), rgba(255, 214, 148, 0.76));
+    opacity: 0.55;
+    transition: opacity 0.2s ease;
+    pointer-events: none;
+  }
+
+  .colophon-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    letter-spacing: 0.14em;
+    color: #c8c8c8;
+    transition: color 0.22s ease;
+  }
+
+  .colophon-link:hover,
+  .colophon-link:focus-visible {
+    color: #ffe1b0;
+    outline: none;
+  }
+
+  .colophon-link:focus-visible {
+    outline: 1px solid #ffffff;
+    outline-offset: 6px;
+  }
+
+  .colophon-arrow {
+    display: inline-block;
+    transition: transform 0.22s ease;
+  }
+
+  .colophon-link:hover .colophon-arrow {
+    transform: translate(2px, -2px);
+  }
+
+  /* ===== 移动端（<900px）：B+C 融合（开放星海全宽阅读 + 篇间留白轻羽 S 弧） ===== */
+  @media (max-width: 899px) {
+    .binding-frame {
+      width: 100%;
+      padding: 0 22px 14px;
+    }
+
+    .binding-masthead {
+      flex-direction: column;
+      align-items: flex-start;
+      min-height: auto;
+      padding: 26px 0 42px;
+      gap: 10px;
+    }
+
+    .masthead-identity {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .masthead-signature {
+      font-size: 52px;
+    }
+
+    .masthead-meta {
+      padding-bottom: 0;
+    }
+
+    .binding-grid {
+      grid-auto-rows: auto;
+      gap: 54px;
+    }
+
+    .binding-row {
+      min-height: auto;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      justify-content: flex-start !important;
+    }
+
+    .binding-link {
+      width: 100%;
+      padding: 10px 0;
+      text-align: left !important;
+    }
+
+    .binding-row.is-left .binding-deck {
+      margin-left: 0;
+    }
+
+    /* 移动端不再使用左缘锚线，让轻羽流光优雅浮于篇间留白 */
+    .binding-link::after {
+      display: none;
+    }
+
+    .binding-title {
+      font-size: clamp(23px, 6.2vw, 32px);
+      line-height: 1.42;
+      word-break: break-word;
+    }
+
+    .binding-deck {
+      font-size: 13.5px;
+    }
+
+    .binding-colophon {
+      min-height: 112px;
+      padding-top: 72px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .binding-link::after,
+    .binding-row.is-left .binding-link:hover::after,
+    .binding-row.is-right .binding-link:hover::after,
+    .binding-row.is-pin-pulsing .binding-link::after {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    .binding-arrow,
+    .binding-link:hover .binding-arrow,
+    .binding-link:focus-visible .binding-arrow {
+      transform: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+
+<script>
+  import type { HomeCosmosHandle } from '../lib/home-cosmos';
+
+  let cosmos: HomeCosmosHandle | null = null;
+  let mountGen = 0;
+
+  async function initBoundByLightHome() {
+    const myGen = ++mountGen;
+    cosmos?.dispose();
+    cosmos = null;
+
+    const stage = document.getElementById('home-cosmos-stage');
+    const frameEl = document.getElementById('binding-editorial-frame');
+    if (!stage || !frameEl) {
+      document.body.classList.remove('home-bound-by-light');
+      return;
+    }
+
+    document.body.classList.add('home-bound-by-light');
+
+    const articles = Array.from(document.querySelectorAll<HTMLElement>('[data-binding-article]'));
+    const masthead = document.getElementById('binding-masthead');
+    const endMarker = document.getElementById('binding-end-marker');
+    const svgDesktop = document.getElementById('home-binding-svg');
+    const svgMobile = document.getElementById('home-binding-svg-mobile');
+    const colophonFallback = document.querySelector<HTMLElement>('.colophon-thread-fallback');
+
+    const restoreStaticSvg = () => {
+      stage.style.opacity = '0';
+      if (svgDesktop) svgDesktop.style.opacity = '1';
+      if (svgMobile) svgMobile.style.opacity = '1';
+      if (colophonFallback) colophonFallback.style.opacity = '0.55';
+    };
+
+    const pulseTimers = new Map<number, number>();
+    const triggerPinLinePulse = (idx: number) => {
+      const row = articles[idx];
+      if (!row) return;
+      row.classList.remove('is-pin-pulsing');
+      // 强制重排以重新触发短促扫光动画
+      void row.offsetWidth;
+      row.classList.add('is-pin-pulsing');
+      const prev = pulseTimers.get(idx);
+      if (prev) window.clearTimeout(prev);
+      pulseTimers.set(
+        idx,
+        window.setTimeout(() => {
+          row.classList.remove('is-pin-pulsing');
+          pulseTimers.delete(idx);
+        }, 260),
+      );
+    };
+
+    const syncActiveRow = (idx: number) => {
+      articles.forEach((el, i) => el.classList.toggle('is-active', i === idx));
+    };
+
+    // Reduced Motion：保留同源静态 SVG 艺术品，跳过 WebGL 导入与逐帧渲染
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      restoreStaticSvg();
+      articles.forEach((el, i) => {
+        if (el.dataset.rmBound === 'true') return;
+        el.dataset.rmBound = 'true';
+        const link = el.querySelector('a');
+        link?.addEventListener('pointerenter', () => syncActiveRow(i));
+        link?.addEventListener('focus', () => syncActiveRow(i));
+      });
+      return;
+    }
+
+    try {
+      const { createHomeCosmos } = await import('../lib/home-cosmos');
+      // 防止页面切换过快时异步导入挂载到已离场页面
+      if (myGen !== mountGen || !document.body.contains(stage)) return;
+
+      cosmos = createHomeCosmos({
+        container: stage,
+        frameEl,
+        articles,
+        masthead,
+        endMarker,
+        onActiveChange: syncActiveRow,
+        onPinPulse: triggerPinLinePulse,
+        onFirstFrame() {
+          stage.style.opacity = '1';
+          if (svgDesktop) svgDesktop.style.opacity = '0';
+          if (svgMobile) svgMobile.style.opacity = '0';
+          if (colophonFallback) colophonFallback.style.opacity = '0';
+        },
+        onFallback() {
+          cosmos?.dispose();
+          cosmos = null;
+          restoreStaticSvg();
+        },
+      });
+
+      articles.forEach((el, i) => {
+        if (el.dataset.bound === 'true') return;
+        el.dataset.bound = 'true';
+        const link = el.querySelector('a');
+        link?.addEventListener('pointerenter', () => {
+          syncActiveRow(i);
+          cosmos?.setHoveredIndex(i);
+        });
+        link?.addEventListener('pointerleave', () => {
+          cosmos?.setHoveredIndex(null);
+        });
+        link?.addEventListener('focus', () => {
+          syncActiveRow(i);
+          cosmos?.setFocusedIndex(i);
+        });
+        link?.addEventListener('blur', () => {
+          cosmos?.setFocusedIndex(null);
+        });
+      });
+    } catch (err) {
+      // WebGL 不可用时无缝保持同源 SVG 底图作为常驻视觉
+      console.warn('Bound by Light WebGL fallback to SVG:', err);
+      restoreStaticSvg();
+    }
+  }
+
+  document.addEventListener('astro:page-load', initBoundByLightHome);
+  document.addEventListener('astro:before-swap', () => {
+    mountGen++;
+    cosmos?.dispose();
+    cosmos = null;
+    document.body.classList.remove('home-bound-by-light');
+  });
+</script>

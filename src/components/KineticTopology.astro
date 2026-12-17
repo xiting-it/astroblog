@@ -1,0 +1,73 @@
+---
+import type { TopologyKind } from '../lib/kinetic-lines';
+
+interface Props {
+  kind: TopologyKind;
+  label?: string;
+  class?: string;
+  interactive?: boolean;
+  /** 大画幅展陈模式（分类 / 归档 / 标签右侧大半屏雕塑） */
+  monumental?: boolean;
+}
+
+const {
+  kind,
+  label,
+  class: className = 'h-44 w-44 sm:h-60 sm:w-60',
+  interactive = true,
+  monumental = false,
+} = Astro.props;
+---
+
+<figure class="m-0 flex shrink-0 flex-col items-center select-none">
+  <div class:list={['relative shrink-0', className]}>
+    <canvas
+      data-kinetic-topology={kind}
+      data-kinetic-interactive={interactive ? 'true' : 'false'}
+      class="block h-full w-full"
+      aria-hidden="true"
+    ></canvas>
+  </div>
+  {label && (
+    <figcaption
+      class:list={[
+        'max-w-full truncate text-center uppercase text-ink-400',
+        monumental
+          ? 'mt-2 text-[12px] tracking-[0.28em] text-ink-300/85'
+          : 'mt-3 text-[11px] tracking-[0.18em]',
+      ]}
+      style="font-family: var(--font-num-display), var(--font-sans);"
+    >
+      {label}
+    </figcaption>
+  )}
+</figure>
+
+<script>
+  import {
+    createKineticTopology,
+    type KineticTopologyHandle,
+    type TopologyKind,
+  } from '../lib/kinetic-lines';
+
+  let handles: KineticTopologyHandle[] = [];
+
+  function mountKineticTopologies() {
+    handles.forEach((h) => h.dispose());
+    handles = [];
+
+    const canvases = document.querySelectorAll<HTMLCanvasElement>('canvas[data-kinetic-topology]');
+    canvases.forEach((canvas) => {
+      const kind = canvas.dataset.kineticTopology as TopologyKind | undefined;
+      if (!kind) return;
+      const interactive = canvas.dataset.kineticInteractive !== 'false';
+      handles.push(createKineticTopology({ canvas, kind, interactive }));
+    });
+  }
+
+  document.addEventListener('astro:page-load', mountKineticTopologies);
+  document.addEventListener('astro:before-swap', () => {
+    handles.forEach((h) => h.dispose());
+    handles = [];
+  });
+</script>

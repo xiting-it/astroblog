@@ -1,0 +1,285 @@
+---
+import { loadConfig } from '../lib/config';
+
+interface Props {
+  transparent?: boolean;
+}
+
+const { transparent = false } = Astro.props;
+const config = loadConfig();
+const { navigation, header } = config;
+
+const menuItems = navigation.map((item) => ({
+  name: item.name,
+  path: item.url,
+}));
+---
+
+<header
+  id="nav-bar"
+  data-transparent={transparent ? 'true' : 'false'}
+  class:list={[
+    'sticky top-0 z-30 transition-[background-color,border-color,backdrop-filter] duration-300',
+    transparent
+      ? 'border-b border-transparent bg-transparent'
+      : 'border-b border-white/[0.12] bg-[#020305]/[0.88] backdrop-blur-[16px]',
+  ]}
+>
+  <div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-5 md:h-16">
+    <a
+      href="/"
+      title="回到黑洞视界"
+      class="group flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink-50"
+    >
+      <span class="inline-block h-[5px] w-[5px] rounded-full bg-[#ecedee] shadow-[0_0_8px_rgba(255,255,255,0.28)] transition-transform duration-200 group-hover:scale-125"></span>
+      <span>{header.title}</span>
+    </a>
+
+    <nav class="hidden items-center gap-1 md:flex" aria-label="主导航">
+      {menuItems.map((item) => (
+        <a
+          href={item.path}
+          data-path={item.path}
+          class="nav-link relative px-3.5 py-2 text-[13.5px] font-medium text-ink-300 transition-colors duration-200 hover:text-white"
+        >
+          {item.name}
+        </a>
+      ))}
+    </nav>
+
+    <div class="flex items-center gap-2">
+      <button
+        id="search-trigger"
+        type="button"
+        aria-label="打开搜索"
+        class="flex items-center gap-2 rounded-[2px] border border-white/[0.14] px-3 py-1.5 text-[12.5px] text-ink-300 transition-colors duration-200 hover:border-white/[0.34] hover:text-white"
+      >
+        <i class="fa-solid fa-magnifying-glass text-[11px] text-ink-400"></i>
+        <span class="hidden sm:inline">搜索</span>
+        <kbd class="hidden font-mono text-[11px] text-ink-400 sm:inline">⌘K</kbd>
+      </button>
+
+      <button
+        id="nav-toggle"
+        type="button"
+        aria-label="切换导航"
+        aria-expanded="false"
+        class="flex h-9 w-9 flex-col items-center justify-center gap-1.5 md:hidden"
+      >
+        <span class="nav-bar-line block h-px w-5 bg-ink-200 transition-all"></span>
+        <span class="nav-bar-line block h-px w-5 bg-ink-200 transition-all"></span>
+        <span class="nav-bar-line block h-px w-5 bg-ink-200 transition-all"></span>
+      </button>
+    </div>
+  </div>
+
+  <nav
+    id="mobile-menu"
+    aria-label="移动导航"
+    aria-hidden="true"
+    class="mobile-drawer border-t border-white/[0.1] bg-[#020305]/95 px-5 backdrop-blur-[16px] md:hidden"
+  >
+    <div class="mobile-drawer-inner">
+      <div class="flex flex-col py-2">
+        {menuItems.map((item) => (
+          <a
+            href={item.path}
+            data-path={item.path}
+            class="nav-link block py-2.5 text-sm text-ink-300 transition-colors hover:text-white"
+          >
+            {item.name}
+          </a>
+        ))}
+      </div>
+    </div>
+  </nav>
+</header>
+
+<style>
+  #nav-bar[data-transparent='true'].is-scrolled {
+    border-bottom-color: rgba(255, 255, 255, 0.12);
+    background-color: rgba(2, 3, 5, 0.88);
+    backdrop-filter: blur(16px);
+  }
+
+  .nav-link.active {
+    color: #ffffff;
+  }
+
+  /* 移动端汉堡按钮三线 -> × 丝滑变形 + 抽屉柔和展开 */
+  #nav-toggle[aria-expanded='true'] .nav-bar-line:nth-child(1) {
+    transform: translateY(7px) rotate(45deg);
+    background-color: #ffe3b3;
+  }
+
+  #nav-toggle[aria-expanded='true'] .nav-bar-line:nth-child(2) {
+    opacity: 0;
+    transform: scaleX(0.3);
+  }
+
+  #nav-toggle[aria-expanded='true'] .nav-bar-line:nth-child(3) {
+    transform: translateY(-7px) rotate(-45deg);
+    background-color: #ffe3b3;
+  }
+
+  .mobile-drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    border-top-color: transparent;
+    transition:
+      grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease,
+      visibility 0s linear 220ms,
+      border-top-color 180ms ease;
+  }
+
+  .mobile-drawer-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .mobile-drawer.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    border-top-color: rgba(255, 255, 255, 0.1);
+    transition:
+      grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease,
+      visibility 0s linear 0s,
+      border-top-color 180ms ease;
+  }
+
+  /* 桌面激活态：1px 渐隐银丝 + 中心 2px 纯白针点 */
+  @media (min-width: 768px) {
+    .nav-link.active::after {
+      content: '';
+      position: absolute;
+      left: 0.75rem;
+      right: 0.75rem;
+      bottom: 0.25rem;
+      height: 1px;
+      background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.78), transparent);
+    }
+
+    .nav-link.active::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0.25rem;
+      width: 2px;
+      height: 2px;
+      border-radius: 9999px;
+      background: #ffffff;
+      transform: translate(-50%, 0.5px);
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+    }
+  }
+</style>
+
+<script is:inline>
+  function initNavBar() {
+    const normalizePath = (p) => {
+      if (!p) return '/';
+      return p.length > 1 ? p.replace(/\/+$/, '') : p;
+    };
+
+    const currentPath = normalizePath(window.location.pathname);
+    document.querySelectorAll('.nav-link[data-path]').forEach((link) => {
+      const path = normalizePath(link.getAttribute('data-path') || '/');
+      const isActive = currentPath === path || (path !== '/home' && currentPath.startsWith(path + '/'));
+      link.classList.toggle('active', isActive);
+      if (isActive) {
+        link.setAttribute('aria-current', 'page');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    });
+
+    const toggle = document.getElementById('nav-toggle');
+    const menu = document.getElementById('mobile-menu');
+    const closeMenu = () => {
+      if (!toggle || !menu) return;
+      menu.classList.remove('is-open');
+      menu.setAttribute('aria-hidden', 'true');
+      toggle.setAttribute('aria-expanded', 'false');
+    };
+    if (toggle && menu && !toggle.dataset.bound) {
+      toggle.dataset.bound = 'true';
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = menu.classList.toggle('is-open');
+        menu.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+        toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+      menu.querySelectorAll('a').forEach((link) => {
+        link.addEventListener('click', closeMenu);
+      });
+    }
+    if (!window.__navOutsideCloseBound) {
+      window.__navOutsideCloseBound = true;
+      document.addEventListener('click', (e) => {
+        const navBar = document.getElementById('nav-bar');
+        const m = document.getElementById('mobile-menu');
+        const t = document.getElementById('nav-toggle');
+        if (!m || !t || !m.classList.contains('is-open')) return;
+        if (navBar && navBar.contains(e.target)) return;
+        m.classList.remove('is-open');
+        m.setAttribute('aria-hidden', 'true');
+        t.setAttribute('aria-expanded', 'false');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const m = document.getElementById('mobile-menu');
+        const t = document.getElementById('nav-toggle');
+        if (m && t && m.classList.contains('is-open')) {
+          m.classList.remove('is-open');
+          m.setAttribute('aria-hidden', 'true');
+          t.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    const searchTrigger = document.getElementById('search-trigger');
+    if (searchTrigger && !searchTrigger.dataset.bound) {
+      searchTrigger.dataset.bound = 'true';
+      searchTrigger.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('open-terminal-search'));
+      });
+    }
+
+    const navBar = document.getElementById('nav-bar');
+    if (navBar && navBar.dataset.transparent === 'true') {
+      navBar.classList.toggle('is-scrolled', window.scrollY > 36);
+      if (!window.__navScrollBound) {
+        window.__navScrollBound = true;
+        window.addEventListener(
+          'scroll',
+          () => {
+            const bar = document.getElementById('nav-bar');
+            if (bar && bar.dataset.transparent === 'true') {
+              bar.classList.toggle('is-scrolled', window.scrollY > 36);
+            }
+          },
+          { passive: true },
+        );
+      }
+    }
+  }
+
+  document.addEventListener('astro:page-load', initNavBar);
+
+  if (!window.__navSearchHotkeyBound) {
+    window.__navSearchHotkeyBound = true;
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('open-terminal-search'));
+      }
+    });
+  }
+</script>

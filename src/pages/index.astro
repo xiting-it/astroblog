@@ -1,98 +1,588 @@
 ---
-import NextLayout from '../layouts/NextLayout.astro';
-import PostCardNext from '../components/PostCardNext.astro';
-import { getCollection } from 'astro:content';
-
-// 从 blog 目录获取所有已发布的文章
-const allPosts = (await getCollection('blog'))
-  .filter(post => {
-    // 只显示已发布的文章
-    if (post.data.draft === true) return false;
-    return true;
-  })
-  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
-
-// 分页设置
-const POSTS_PER_PAGE = 5;
-const currentPage = 1;
-const startIndex = (currentPage - 1) * POSTS_PER_PAGE;
-const endIndex = startIndex + POSTS_PER_PAGE;
-const posts = allPosts.slice(startIndex, endIndex);
-const totalPages = Math.ceil(allPosts.length / POSTS_PER_PAGE);
-
-// 生成页码
-const pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+/**
+ * 门户页（alpha 原生版）：直接运行反编译还原后的 gravity-journey Three.js 场景，
+ * 彻底摆脱 iframe 黑盒，同时完整保留原版黑洞视觉与交互效果。
+ *
+ * 与原站相比，alpha 保留两项定制：
+ *   1. 不渲染原站四角 HUD 文字，顶部居中展示品牌胶囊（Xiting's Blog →）
+ *   2. 850svh 滚动旅程滚到底之后继续滚，弹簧蓄力满后淡出进入 /home
+ *
+ * 版权：黑洞场景视觉与着色器设计由原作者「小艾不迟到」授权使用与逆向还原。
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
-<NextLayout>
-  <section id="posts" class="posts-expand">
-    {posts.length === 0 ? (
-      <div style="text-align: center; color: #999; padding: 40px;">
-        暂无文章
-      </div>
-    ) : (
-      posts.map((post) => (
-        <PostCardNext
-          title={post.data.title}
-          url={`/blog/${post.id}/`}
-          date={post.data.pubDate.toLocaleDateString('zh-CN')}
-          updatedDate={post.data.updatedDate?.toLocaleDateString('zh-CN')}
-          categories={post.data.category ? [{ name: post.data.category, url: `/categories/${post.data.category}` }] : []}
-          excerpt={post.data.description}
-          backgroundImage={post.data.backgroundImage}
-          isPinned={false}
-          showFullMeta={false}
-        />
-      ))
-    )}
-  </section>
+<BaseLayout title="Xiting's Blog" bare>
+  <div class="portal-root" id="portal-root">
+    <!-- 顶部导航：正中央的品牌胶囊，点击或滚到底继续滚进入博客首页 -->
+    <header class="portal-topbar">
+      <a href="/home" class="portal-brand" id="portal-brand" aria-label="进入 Xiting's Blog">
+        <span class="portal-brand-dot" aria-hidden="true"></span>
+        <span class="portal-brand-text">Xiting's Blog</span>
+        <span class="portal-brand-arrow" aria-hidden="true">→</span>
+        <span class="portal-brand-progress" id="portal-progress" aria-hidden="true"></span>
+      </a>
+    </header>
 
-  {totalPages > 1 && (
-    <nav class="pagination">
-      {pages.map((page) => (
-        page === currentPage ? (
-          <span class="page-number current">{page}</span>
-        ) : (
-          <a class="page-number" href={`/page/${page}`}>{page}</a>
-        )
-      ))}
-    </nav>
-  )}
-</NextLayout>
+    <section
+      class="gravity-journey"
+      id="gravity-journey"
+      aria-label="引力之旅"
+      data-status="loading"
+    >
+      <div class="gravity-viewport" id="gravity-viewport">
+        <button
+          type="button"
+          class="gravity-core-handle"
+          id="gravity-drag-handle"
+          data-gravity-drag-handle
+          aria-label="拖动黑洞移动位置，也可使用方向键"
+          tabindex="-1"
+        ></button>
+      </div>
+
+      <div class="gravity-loading" id="gravity-loading" role="status">
+        <span class="gravity-loading-orbit"></span>
+        <span class="gravity-badge">正在展开宇宙</span>
+      </div>
+
+      <div class="gravity-fallback" id="gravity-fallback" hidden>
+        <img
+          src="/gravity-assets/reference.webp"
+          alt="金白色黑洞与弯曲公式曲面的参考主视觉"
+        />
+        <span class="gravity-badge" role="status">
+          此设备暂不支持 WebGL，当前展示参考主视觉。
+        </span>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<script>
+  /**
+   * 原生黑洞门户页控制脚本：
+   * 1. 动态加载反编译还原后的 Three.js 引力场景模块并挂载到 #gravity-viewport
+   * 2. 两段式滚动进入 /home（第一段：850svh 黑洞旅程；第二段：滚到底后继续滚蓄力进首页）
+   * 3. 完整生命周期清理（ClientRouter 转场离开时释放 WebGL 上下文与全部事件监听）
+   */
+  const ENTER_THRESHOLD = 1600;
+  const ENTER_URL = '/home';
+  const ATLAS_URL = '/gravity-assets/math-atlas.svg';
+
+  /** 弹簧参数：刚度 46 / 阻尼 13 / 质量 1（略低于临界阻尼，带有轻微过冲惯性） */
+  const SPRING_STIFFNESS = 46;
+  const SPRING_DAMPING = 13;
+  const SPRING_MASS = 1;
+
+  let cleanupActive: (() => void) | null = null;
+
+  function initPortal() {
+    cleanupActive?.();
+    cleanupActive = null;
+
+    const root = document.getElementById('portal-root');
+    const topbar = root?.querySelector<HTMLElement>('.portal-topbar') ?? null;
+    const brand = document.getElementById('portal-brand');
+    const journey = document.getElementById('gravity-journey');
+    const viewport = document.getElementById('gravity-viewport');
+    const dragHandle = document.getElementById('gravity-drag-handle') as HTMLButtonElement | null;
+    const loadingEl = document.getElementById('gravity-loading');
+    const fallbackEl = document.getElementById('gravity-fallback');
+    const progressBar = document.getElementById('portal-progress');
+    if (!root || !journey || !viewport) return;
+
+    document.documentElement.classList.add('gravity-journey-active');
+
+    let cancelled = false;
+    let sceneReady = false;
+    let disposeScene: (() => void) | undefined;
+    let accumulated = 0;
+    let displayValue = 0;
+    let displayVelocity = 0;
+    let portalCharge = 0;
+    let portalDive = 0;
+    let diveStartTime = 0;
+    let navigating = false;
+    let atBottom = false;
+    let rafId = 0;
+    let navTimer = 0;
+    let lastTouchY: number | null = null;
+
+    const DIVE_DURATION_MS = 580;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function setStatus(status: 'loading' | 'ready' | 'fallback') {
+      sceneReady = status === 'ready';
+      journey!.dataset.status = status;
+      if (dragHandle) {
+        dragHandle.tabIndex = status === 'ready' ? 0 : -1;
+      }
+      if (loadingEl) {
+        loadingEl.hidden = status !== 'loading';
+      }
+      if (fallbackEl) {
+        fallbackEl.hidden = status !== 'fallback';
+      }
+    }
+
+    setStatus('loading');
+
+    import('../lib/gravity-original')
+      .then(async ({ createGravityScene, prepareGravityScene }) => {
+        await prepareGravityScene(ATLAS_URL);
+        if (cancelled) return;
+
+        try {
+          disposeScene = createGravityScene(
+            viewport,
+            () => {
+              if (!cancelled) setStatus('ready');
+            },
+            () => {
+              if (!cancelled) {
+                setStatus('fallback');
+                disposeScene?.();
+                disposeScene = undefined;
+              }
+            },
+            {
+              getPortalCharge: () => portalCharge,
+              getPortalDive: () => portalDive,
+            },
+          );
+        } catch (error) {
+          console.warn('Gravity Journey: WebGL initialization unavailable', error);
+          if (!cancelled) setStatus('fallback');
+        }
+      })
+      .catch((error) => {
+        console.warn('Gravity Journey: Failed to initialize scene', error);
+        if (!cancelled) setStatus('fallback');
+      });
+
+    function enter() {
+      if (navigating) return;
+      navigating = true;
+
+      if (sceneReady && !reducedMotion) {
+        // Trigger the 3D gravitational horizon dive while lifting & fading the brand capsule.
+        diveStartTime = performance.now();
+        if (topbar) {
+          topbar.style.transition = 'opacity 320ms ease, transform 360ms cubic-bezier(0.4, 0, 1, 1)';
+          topbar.style.opacity = '0';
+          topbar.style.transform = 'translateY(-10px)';
+        }
+        navTimer = window.setTimeout(() => {
+          window.location.href = ENTER_URL;
+        }, DIVE_DURATION_MS + 20);
+      } else {
+        root!.style.transition = 'opacity 280ms ease-out';
+        root!.style.opacity = '0';
+        navTimer = window.setTimeout(() => {
+          window.location.href = ENTER_URL;
+        }, 300);
+      }
+    }
+
+    function checkAtBottom(): boolean {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) return true;
+      return window.scrollY >= scrollable - 4;
+    }
+
+    function accumulate(delta: number) {
+      if (navigating) return;
+
+      if (!atBottom) {
+        atBottom = checkAtBottom();
+        if (!atBottom) return;
+      }
+
+      accumulated = Math.max(0, accumulated + delta);
+      if (accumulated >= ENTER_THRESHOLD) enter();
+    }
+
+    let lastFrame = performance.now();
+
+    function renderSpring() {
+      rafId = requestAnimationFrame(renderSpring);
+
+      const now = performance.now();
+      const dt = Math.min((now - lastFrame) / 1000, 1 / 30);
+      lastFrame = now;
+
+      const target = Math.min(1, accumulated / ENTER_THRESHOLD);
+      const force = SPRING_STIFFNESS * (target - displayValue);
+      const dampingForce = -SPRING_DAMPING * displayVelocity;
+      const acceleration = (force + dampingForce) / SPRING_MASS;
+
+      displayVelocity += acceleration * dt;
+      displayValue += displayVelocity * dt;
+
+      if (Math.abs(target - displayValue) < 1e-4 && Math.abs(displayVelocity) < 1e-3) {
+        displayValue = target;
+        displayVelocity = 0;
+      }
+
+      const clamped = Math.max(0, Math.min(1, displayValue));
+      portalCharge = clamped;
+
+      if (diveStartTime > 0) {
+        const rawDive = Math.max(0, Math.min(1, (now - diveStartTime) / DIVE_DURATION_MS));
+        // Smooth ease-in cubic plunge into the projected event horizon.
+        portalDive = rawDive * rawDive * (3 - 2 * rawDive) * 0.35 + rawDive * rawDive * rawDive * 0.65;
+      }
+
+      if (progressBar) {
+        progressBar.style.width = `${(clamped * 100).toFixed(2)}%`;
+      }
+      if (brand) {
+        brand.style.setProperty('--portal-charge', clamped.toFixed(3));
+      }
+    }
+
+    renderSpring();
+
+    function onScroll() {
+      atBottom = checkAtBottom();
+      if (!atBottom && accumulated > 0) {
+        accumulated = 0;
+      }
+    }
+
+    function onWheel(event: WheelEvent) {
+      accumulate(event.deltaY);
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (dragHandle && event.target === dragHandle) return;
+      if (event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === ' ') {
+        accumulate(400);
+      }
+    }
+
+    function onTouchStart(event: TouchEvent) {
+      if (event.touches.length === 1) {
+        lastTouchY = event.touches[0].clientY;
+      }
+    }
+
+    function onTouchMove(event: TouchEvent) {
+      if (event.touches.length !== 1 || lastTouchY === null) return;
+      const currentY = event.touches[0].clientY;
+      const deltaY = lastTouchY - currentY;
+      lastTouchY = currentY;
+      if (atBottom || checkAtBottom()) {
+        accumulate(deltaY * 3.2);
+      }
+    }
+
+    function onTouchEnd() {
+      lastTouchY = null;
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+
+    cleanupActive = () => {
+      cancelled = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (navTimer) {
+        window.clearTimeout(navTimer);
+        navTimer = 0;
+      }
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      disposeScene?.();
+      disposeScene = undefined;
+      document.documentElement.classList.remove('gravity-journey-active');
+    };
+  }
+
+  function teardownPortal() {
+    cleanupActive?.();
+    cleanupActive = null;
+  }
+
+  document.addEventListener('astro:page-load', initPortal);
+  document.addEventListener('astro:before-swap', teardownPortal);
+</script>
+
+<style is:global>
+  .gravity-journey-active {
+    color-scheme: dark;
+    scrollbar-width: none;
+    background: #020304;
+  }
+
+  .gravity-journey-active body {
+    scrollbar-width: none;
+    background: #020304;
+    margin: 0;
+  }
+
+  .gravity-journey-active::-webkit-scrollbar,
+  .gravity-journey-active body::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+</style>
 
 <style>
-  .posts-expand {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 20px 26px 40px;
+  .portal-root {
+    position: relative;
+    width: 100%;
+    background: #020304;
   }
 
-  .pagination {
-    margin: 60px 0;
-    text-align: center;
+  .gravity-journey {
+    background: #020304;
+    min-height: 850svh;
+    position: relative;
   }
 
-  .page-number,
-  .extend {
-    display: inline-block;
-    margin: 0 5px;
-    padding: 10px 15px;
-    background: #fff;
-    border: 1px solid #eee;
-    border-radius: 4px;
+  .gravity-viewport {
+    opacity: 0;
+    touch-action: pan-y;
+    width: 100%;
+    height: 100dvh;
+    transition: opacity 1.5s;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .gravity-viewport :global(canvas) {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .gravity-core-handle,
+  .gravity-core-handle:hover {
+    z-index: 2;
+    box-shadow: none;
+    cursor: grab;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    border: 0;
+    border-radius: 50%;
+    padding: 0;
+    transition: none;
+    position: absolute;
+    transform: translate(-50%, -50%);
+    background: transparent !important;
+  }
+
+  .gravity-core-handle[data-dragging='true'] {
+    cursor: grabbing;
+  }
+
+  .gravity-core-handle:focus-visible {
+    outline-offset: 5px;
+    outline: 1px solid #d5bc8277;
+  }
+
+  .gravity-journey:not([data-status='ready']) .gravity-core-handle {
+    visibility: hidden;
+  }
+
+  .gravity-journey[data-status='ready'] .gravity-viewport {
+    opacity: 1;
+  }
+
+  .gravity-journey[data-status='fallback'] {
+    min-height: 100svh;
+  }
+
+  .gravity-loading {
+    background: #020304;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 24px;
+    display: flex;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+  }
+
+  .gravity-loading[hidden],
+  .gravity-fallback[hidden] {
+    display: none;
+  }
+
+  .gravity-loading-orbit {
+    border: 1px solid #2b3a52;
+    border-top-color: #b7d4ff;
+    border-radius: 50%;
+    width: 38px;
+    height: 38px;
+    animation: 2.5s linear infinite gravity-orbit;
+  }
+
+  .gravity-badge {
+    color: #c2d4eb;
+    letter-spacing: 0.23em;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 10px;
+    font-weight: 400;
+  }
+
+  .gravity-fallback {
+    background: #000;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+  }
+
+  .gravity-fallback img {
+    object-fit: cover;
+    width: 100%;
+    height: 100%;
+  }
+
+  .gravity-fallback .gravity-badge {
+    white-space: normal;
+    background: #000b;
+    max-width: 90vw;
+    padding: 12px;
+    line-height: 1.7;
+    position: absolute;
+    bottom: 40px;
+    left: 50%;
+    transform: translate(-50%);
+  }
+
+  @keyframes gravity-orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* —— 顶部品牌条 ——
+   * 固定浮在视口正上方，容器不拦截指针事件，仅链接本身可点击，不遮挡黑洞拖拽。
+   */
+  .portal-topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    display: flex;
+    justify-content: center;
+    padding: 22px 20px;
+    pointer-events: none;
+  }
+
+  .portal-brand {
+    --portal-charge: 0;
+    pointer-events: auto;
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, calc(0.16 + var(--portal-charge) * 0.42));
+    background: rgba(6, 6, 8, 0.52);
+    box-shadow: 0 0 calc(var(--portal-charge) * 24px) rgba(186, 218, 255, calc(var(--portal-charge) * 0.42));
+    backdrop-filter: blur(10px) saturate(140%);
+    color: #f2f2f4;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     text-decoration: none;
-    color: #333;
-    transition: all 0.3s;
+    transition:
+      border-color 220ms ease,
+      background-color 220ms ease,
+      color 220ms ease;
   }
 
-  .page-number.current {
-    background: #222;
+  .portal-brand-progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      rgba(148, 194, 255, 0.38),
+      rgba(235, 245, 255, 0.96)
+    );
+    box-shadow: 0 0 10px rgba(156, 202, 255, 0.75);
+    pointer-events: none;
+  }
+
+  .portal-brand:hover {
+    border-color: rgba(255, 255, 255, 0.38);
+    background: rgba(14, 14, 18, 0.72);
     color: #fff;
-    border-color: #222;
   }
 
-  .page-number:hover,
-  .extend:hover {
-    background: #f5f5f5;
+  .portal-brand-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #b9d7ff;
+    box-shadow: 0 0 8px rgba(164, 206, 255, 0.9);
+  }
+
+  .portal-brand-arrow {
+    font-size: 11px;
+    opacity: 0.55;
+    transition: transform 220ms ease, opacity 220ms ease;
+  }
+
+  .portal-brand:hover .portal-brand-arrow {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+
+  @media (max-width: 700px) {
+    .gravity-journey {
+      min-height: 720svh;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .portal-topbar {
+      padding: 14px 14px;
+    }
+
+    .portal-brand {
+      padding: 7px 14px;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gravity-loading-orbit {
+      animation: none;
+    }
+
+    .gravity-viewport {
+      transition-duration: 0.2s;
+    }
   }
 </style>

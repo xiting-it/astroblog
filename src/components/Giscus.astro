@@ -2,13 +2,12 @@
 /**
  * Giscus 评论组件
  *
- * 配置来源：site-config.yaml 的 comment 字段
- * 仓库：xiting-it/commentgiscus
+ * 配置来源：site-config.yaml 的 comment 字段。
+ * 全站只做暗色主题，不跟随系统切换（按黑洞主题的设计决策）。
  */
 import { loadConfig } from '../lib/config';
 
 interface Props {
-  /** 当前页面路径，用作 Giscus 的 pathname 映射 */
   path?: string;
 }
 
@@ -21,55 +20,48 @@ const isEnabled = commentConfig?.enabled && !!giscus?.repo && !!giscus?.repoId;
 {isEnabled ? (
   <div class="giscus-container" data-path={path || ''}></div>
 ) : (
-  <p style="text-align:center; color:#999; padding:20px 0;">
+  <p class="py-5 text-center text-sm text-ink-400">
     评论系统未配置，请在 <code>site-config.yaml</code> 中设置 <code>comment.giscus</code>。
   </p>
 )}
 
-<script is:inline define:vars={{ giscus, currentPath: path || Astro.url.pathname }}>
-  (function () {
+<script is:inline define:vars={{ giscus }}>
+  function initGiscus() {
     if (!giscus || !giscus.repo || !giscus.repoId) return;
-
     const container = document.querySelector('.giscus-container');
-    if (!container) return;
+    if (!container || container.dataset.mounted) return;
+    container.dataset.mounted = 'true';
 
-    // 设置 giscus theme based on html.dark class (auto switch)
-    function getTheme() {
-      return document.documentElement.classList.contains('dark')
-        ? giscus.darkTheme || 'dark_tritanopia'
-        : giscus.theme || 'light_tritanopia';
-    }
+    const script = document.createElement('script');
+    script.src = 'https://giscus.app/client.js';
+    script.setAttribute('data-repo', giscus.repo);
+    script.setAttribute('data-repo-id', giscus.repoId);
+    script.setAttribute('data-category', giscus.category || 'Announcements');
+    script.setAttribute('data-category-id', giscus.categoryId || '');
+    script.setAttribute('data-mapping', giscus.mapping || 'pathname');
+    script.setAttribute('data-strict', '0');
+    script.setAttribute('data-reactions-enabled', giscus.reactionsEnabled ? '1' : '0');
+    script.setAttribute('data-emit-metadata', '0');
+    script.setAttribute('data-input-position', giscus.inputPosition || 'bottom');
+    script.setAttribute('data-theme', giscus.theme || 'dark_tritanopia');
+    script.setAttribute('data-lang', giscus.lang || 'zh-CN');
+    script.setAttribute('data-loading', 'lazy');
+    script.crossOrigin = 'anonymous';
+    script.async = true;
+    container.appendChild(script);
+  }
 
-    function mountGiscus(theme) {
-      // 清掉旧的（主题切换时重建 iframe）
-      container.innerHTML = '';
+  // 懒加载：进入视口才挂载；转场后需要重新判断（新文章页会有新的 .giscus-container）
+  document.addEventListener('astro:page-load', () => {
+    const container = document.querySelector('.giscus-container');
+    if (!container || container.dataset.mounted) return;
 
-      const script = document.createElement('script');
-      script.src = 'https://giscus.app/client.js';
-      script.setAttribute('data-repo', giscus.repo);
-      script.setAttribute('data-repo-id', giscus.repoId);
-      script.setAttribute('data-category', giscus.category || 'Announcements');
-      script.setAttribute('data-category-id', giscus.categoryId || '');
-      script.setAttribute('data-mapping', 'pathname');
-      script.setAttribute('data-strict', '0');
-      script.setAttribute('data-reactions-enabled', giscus.reactionsEnabled ? '1' : '0');
-      script.setAttribute('data-emit-metadata', '0');
-      script.setAttribute('data-input-position', giscus.inputPosition || 'bottom');
-      script.setAttribute('data-theme', theme);
-      script.setAttribute('data-lang', giscus.lang || 'zh-CN');
-      script.setAttribute('data-loading', 'lazy');
-      script.crossOrigin = 'anonymous';
-      script.async = true;
-      container.appendChild(script);
-    }
-
-    // 懒加载：评论区进入视口时才挂载
     if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(
-        function (entries) {
-          entries.forEach(function (entry) {
+        (entries) => {
+          entries.forEach((entry) => {
             if (entry.isIntersecting) {
-              mountGiscus(getTheme());
+              initGiscus();
               observer.disconnect();
             }
           });
@@ -78,39 +70,23 @@ const isEnabled = commentConfig?.enabled && !!giscus?.repo && !!giscus?.repoId;
       );
       observer.observe(container);
     } else {
-      mountGiscus(getTheme());
+      initGiscus();
     }
-
-    // 暗色模式切换时同步 Giscus 主题
-    window.__updateGiscusTheme = function () {
-      const iframe = container.querySelector('iframe.giscus-frame');
-      if (!iframe) return;
-      iframe.contentWindow.postMessage(
-        { giscus: { setConfig: { theme: getTheme() } } },
-        'https://giscus.app'
-      );
-    };
-
-    // 监听 dark class 变化
-    const observer = new MutationObserver(function () {
-      window.__updateGiscusTheme();
-    });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  })();
+  });
 </script>
 
 <style>
   .giscus-container {
-    /* 容器约束交给父级 .comment-block */
+    width: 100%;
+    min-height: 240px;
   }
 
   :global(.giscus-frame) {
+    display: block;
+    width: 100%;
     margin: 0 !important;
     padding: 0 !important;
-    border-radius: 8px;
-  }
-
-  :global(.giscus-container iframe) {
-    border: none;
+    border-radius: 0;
+    color-scheme: dark;
   }
 </style>

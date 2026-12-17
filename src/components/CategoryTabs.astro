@@ -1,0 +1,177 @@
+---
+/**
+ * 分类 Tab 自动轮播（OpenAI 基准图同款交互）。
+ *
+ * - 每个 tab 选中后有一条 6 秒进度条，走完自动切下一个
+ * - 鼠标悬停 / 键盘聚焦时暂停，移开继续
+ * - 支持左右方向键切换
+ * - prefers-reduced-motion 下完全不自动播放
+ */
+
+interface TabItem {
+  name: string;
+  count: number;
+  posts: Array<{ title: string; url: string; date: string }>;
+}
+
+interface Props {
+  tabs: TabItem[];
+  /** 轮播间隔，毫秒 */
+  interval?: number;
+}
+
+const { tabs, interval = 6000 } = Astro.props;
+const visibleTabs = tabs.filter((tab) => tab.count > 0);
+---
+
+{visibleTabs.length > 0 && (
+  <div
+    class="category-tabs"
+    data-category-tabs
+    data-interval={interval}
+    data-paused="false"
+  >
+    <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="按分类浏览">
+      {visibleTabs.map((tab, index) => (
+        <button
+          type="button"
+          role="tab"
+          data-tab
+          data-index={index}
+          aria-selected={index === 0 ? 'true' : 'false'}
+          aria-controls={`panel-${index}`}
+          id={`tab-${index}`}
+          class="relative isolate overflow-hidden rounded-full border border-white/10 px-4 py-2 text-[13px] text-ink-300 transition-colors hover:border-[#b8d6ff]/30 hover:text-white aria-selected:border-[#b8d6ff]/38 aria-selected:bg-[#b8d6ff]/[0.08] aria-selected:text-[#f2f7ff]"
+        >
+          <span class="tab-progress" aria-hidden="true"></span>
+          <span class="relative">{tab.name}</span>
+          <span class="relative ml-1.5 text-[11px] text-ink-400">{tab.count}</span>
+        </button>
+      ))}
+    </div>
+
+    <div class="mt-6">
+      {visibleTabs.map((tab, index) => (
+        <div
+          role="tabpanel"
+          id={`panel-${index}`}
+          aria-labelledby={`tab-${index}`}
+          data-panel
+          data-index={index}
+          class="hidden flex-col gap-2"
+        >
+          {tab.posts.map((post) => (
+            <a
+              href={post.url}
+              class="group flex items-baseline gap-4 rounded-lg border border-white/8 bg-white/[0.015] px-4 py-3.5 transition-colors hover:border-[#b8d6ff]/25 hover:bg-[#b8d6ff]/[0.04]"
+            >
+              <span class="whitespace-nowrap font-mono text-[11px] text-ink-400">{post.date}</span>
+              <span class="text-[15px] text-ink-100 transition-colors group-hover:text-[#edf5ff]">
+                {post.title}
+              </span>
+            </a>
+          ))}
+        </div>
+      ))}
+    </div>
+  </div>
+)}
+
+<style>
+  [data-panel].is-active {
+    display: flex;
+  }
+</style>
+
+<script>
+  function initCategoryTabs() {
+    document.querySelectorAll<HTMLElement>('[data-category-tabs]').forEach((root) => {
+      if (root.dataset.bound === 'true') return;
+      root.dataset.bound = 'true';
+
+      const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-tab]'));
+      const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-panel]'));
+      if (tabs.length === 0) return;
+
+      const interval = Number(root.dataset.interval || 6000);
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      let active = 0;
+      let timer = 0;
+      let paused = false;
+
+      function show(index: number) {
+        active = (index + tabs.length) % tabs.length;
+
+        tabs.forEach((tab, i) => {
+          tab.setAttribute('aria-selected', i === active ? 'true' : 'false');
+          // 重启动画：先摘掉再强制重排，否则同一个元素上动画不会重播
+          const bar = tab.querySelector<HTMLElement>('.tab-progress');
+          if (bar) {
+            bar.style.animation = 'none';
+            void bar.offsetWidth;
+            bar.style.animation = '';
+          }
+        });
+
+        panels.forEach((panel, i) => {
+          panel.classList.toggle('is-active', i === active);
+        });
+      }
+
+      function schedule() {
+        window.clearTimeout(timer);
+        if (reduced || paused) return;
+        timer = window.setTimeout(() => {
+          show(active + 1);
+          schedule();
+        }, interval);
+      }
+
+      tabs.forEach((tab, i) => {
+        tab.addEventListener('click', () => {
+          show(i);
+          schedule();
+        });
+      });
+
+      // 悬停 / 聚焦暂停，避免用户正在看时被切走
+      root.addEventListener('pointerenter', () => {
+        paused = true;
+        root.dataset.paused = 'true';
+        window.clearTimeout(timer);
+      });
+
+      root.addEventListener('pointerleave', () => {
+        paused = false;
+        root.dataset.paused = 'false';
+        schedule();
+      });
+
+      root.addEventListener('focusin', () => {
+        paused = true;
+        root.dataset.paused = 'true';
+        window.clearTimeout(timer);
+      });
+
+      root.addEventListener('focusout', () => {
+        paused = false;
+        root.dataset.paused = 'false';
+        schedule();
+      });
+
+      // 方向键切换
+      root.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        show(active + (event.key === 'ArrowRight' ? 1 : -1));
+        schedule();
+      });
+
+      show(0);
+      schedule();
+    });
+  }
+
+  document.addEventListener('astro:page-load', initCategoryTabs);
+</script>

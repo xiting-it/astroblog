@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#020304" />
+    <meta name="description" content="引力之旅：金白色黑洞与公式组成的沉浸式交互宇宙。" />
+    <title>引力之旅 · 小艾不迟到</title>
+    <!--
+      注意：bundle 内部硬编码了绝对路径 /assets/...（图集 SVG、参考图、scene chunk），
+      所以这些资源必须放在站点根目录的 /assets/ 下，这里也用绝对路径引用。
+      改相对路径会导致图集和 scene chunk 404，进而退回 fallback。
+    -->
+    <script type="module" crossorigin src="/assets/index--WRyHwVv.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C9YtgQCU.css" />
+
+    <!--
+      alpha 版：隐藏原站四角的 HUD 文字（DEPLOY / PREVIEW / SHIP / BUILT BY / 小红书 / GITHUB / ©），
+      只保留正上方由 Astro 页面提供的品牌条。
+      这些文字在 bundle 内部由 [data-layout] 容器渲染，改不了 bundle，
+      但同源 iframe 可以直接注入 CSS 覆盖。
+    -->
+    <style>
+      [data-layout] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

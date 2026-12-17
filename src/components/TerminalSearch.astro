@@ -1,0 +1,227 @@
+---
+/**
+ * 终端风命令行搜索弹窗
+ *
+ * 复用 src/lib/search-index.ts 在构建期生成的 JSON 索引，纯前端模糊匹配 + 简单打分排序，
+ * 不接入任何第三方搜索服务。
+ */
+import { generateSearchIndex } from '../lib/search-index';
+
+const searchIndex = await generateSearchIndex();
+const searchIndexJSON = JSON.stringify(searchIndex);
+---
+
+<div
+  id="terminal-search-overlay"
+  class="fixed inset-0 z-50 hidden items-start justify-center bg-black/70 px-4 pt-[12vh] backdrop-blur-sm"
+>
+  <div
+    id="terminal-search-panel"
+    class="w-full max-w-xl overflow-hidden rounded-[2px] border border-white/15 bg-ink-900 shadow-2xl shadow-black/75"
+  >
+    <div class="flex items-center gap-2 border-b border-white/10 bg-ink-950/75 px-4 py-2.5">
+      <span class="h-2 w-2 rounded-full bg-white/60"></span>
+      <span class="h-2 w-2 rounded-full bg-white/30"></span>
+      <span class="h-2 w-2 rounded-full bg-white/15"></span>
+      <span class="ml-2 font-mono text-xs tracking-wider text-ink-400">search ~ blog</span>
+    </div>
+
+    <div class="flex items-center gap-2 border-b border-white/5 px-4 py-3">
+      <span class="font-mono text-sm text-accent">❯</span>
+      <input
+        id="terminal-search-input"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="输入关键词检索文章…"
+        class="w-full bg-transparent font-mono text-sm text-ink-50 placeholder:text-ink-500 focus:outline-none"
+      />
+      <kbd class="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[11px] text-ink-500">esc</kbd>
+    </div>
+
+    <div id="terminal-search-results" class="max-h-[50vh] overflow-y-auto px-2 py-2 font-mono text-sm">
+      <p class="px-3 py-6 text-center text-ink-500">输入关键词开始检索</p>
+    </div>
+  </div>
+</div>
+
+<div id="terminal-search-index-data" style="display:none" data-json={searchIndexJSON}></div>
+
+<style>
+  .result-item {
+    cursor: pointer;
+  }
+
+  .result-item:hover,
+  .result-item.active {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .result-highlight {
+    color: var(--color-accent);
+    background: rgba(245, 245, 247, 0.12);
+    border-radius: 2px;
+  }
+</style>
+
+<script is:inline>
+  function initTerminalSearch() {
+    const overlay = document.getElementById('terminal-search-overlay');
+    const input = document.getElementById('terminal-search-input');
+    const results = document.getElementById('terminal-search-results');
+    const dataEl = document.getElementById('terminal-search-index-data');
+    if (!overlay || !input || !results || !dataEl) return;
+    if (overlay.dataset.bound) return;
+    overlay.dataset.bound = 'true';
+
+    let searchIndex = [];
+    try {
+      searchIndex = JSON.parse(dataEl.getAttribute('data-json') || '[]');
+    } catch {
+      searchIndex = [];
+    }
+
+    let activeIndex = -1;
+    let currentResults = [];
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function highlight(text, keywords) {
+      if (!keywords.length) return escapeHtml(text);
+      const escaped = escapeHtml(text);
+      const pattern = keywords.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      return escaped.replace(new RegExp(`(${pattern})`, 'gi'), '<span class="result-highlight">$1</span>');
+    }
+
+    function openOverlay() {
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      input.value = '';
+      input.focus();
+      showPlaceholder();
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeOverlay() {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+      document.body.style.overflow = '';
+    }
+
+    function showPlaceholder() {
+      results.innerHTML = '<p class="px-3 py-6 text-center text-ink-500">输入关键词开始检索</p>';
+      currentResults = [];
+      activeIndex = -1;
+    }
+
+    function renderResults(list, keywords) {
+      if (list.length === 0) {
+        results.innerHTML = '<p class="px-3 py-6 text-center text-ink-500">未找到匹配结果</p>';
+        currentResults = [];
+        activeIndex = -1;
+        return;
+      }
+
+      currentResults = list;
+      activeIndex = 0;
+
+      results.innerHTML = list
+        .map((item, i) => {
+          const date = new Date(item.doc.date).toLocaleDateString('zh-CN');
+          return `
+            <a href="${item.doc.url}" class="result-item block rounded-md px-3 py-2.5 ${i === 0 ? 'active' : ''}" data-index="${i}">
+              <div class="text-ink-50">${highlight(item.doc.title, keywords)}</div>
+              <div class="mt-1 flex items-center gap-3 text-xs text-ink-500">
+                <span>${date}</span>
+                ${item.doc.category ? `<span>· ${escapeHtml(item.doc.category)}</span>` : ''}
+              </div>
+            </a>
+          `;
+        })
+        .join('');
+    }
+
+    function performSearch(query) {
+      const trimmed = query.trim();
+      if (!trimmed) {
+        showPlaceholder();
+        return;
+      }
+
+      const keywords = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+
+      const scored = searchIndex
+        .map((doc) => {
+          let score = 0;
+          const title = doc.title.toLowerCase();
+          const content = (doc.content || '').toLowerCase();
+          const description = doc.description.toLowerCase();
+          const tags = (doc.tags || []).join(' ').toLowerCase();
+          const category = (doc.category || '').toLowerCase();
+
+          keywords.forEach((kw) => {
+            if (title.includes(kw)) score += 10;
+            if (tags.includes(kw)) score += 5;
+            if (category.includes(kw)) score += 3;
+            if (description.includes(kw)) score += 2;
+            if (content.includes(kw)) score += 1;
+          });
+
+          return { doc, score };
+        })
+        .filter((r) => r.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8);
+
+      renderResults(scored, keywords);
+    }
+
+    function moveActive(delta) {
+      if (currentResults.length === 0) return;
+      activeIndex = (activeIndex + delta + currentResults.length) % currentResults.length;
+      results.querySelectorAll('.result-item').forEach((el, i) => {
+        el.classList.toggle('active', i === activeIndex);
+      });
+      const el = results.querySelector(`.result-item[data-index="${activeIndex}"]`);
+      if (el) el.scrollIntoView({ block: 'nearest' });
+    }
+
+    let debounceTimer;
+    input.addEventListener('input', (e) => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => performSearch(e.target.value), 120);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveActive(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveActive(-1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const el = results.querySelector(`.result-item[data-index="${activeIndex}"]`);
+        if (el) window.location.href = el.getAttribute('href');
+      } else if (e.key === 'Escape') {
+        closeOverlay();
+      }
+    });
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeOverlay();
+    });
+
+    window.addEventListener('open-terminal-search', openOverlay);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+        closeOverlay();
+      }
+    });
+  }
+
+  document.addEventListener('astro:page-load', initTerminalSearch);
+</script>

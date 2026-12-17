@@ -1,12 +1,12 @@
 {
   "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    "jsx": "react-jsx",
-    "jsxImportSource": "react",
     "baseUrl": "."
   },
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "public/gravity",
+    "public/assets"
   ]
 }

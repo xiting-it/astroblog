@@ -1,5 +1,6 @@
 ---
-import NextLayout from '../../layouts/NextLayout.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import KineticTopology from '../../components/KineticTopology.astro';
 import { getCollection } from 'astro:content';
 
 export async function getStaticPaths() {
@@ -13,9 +14,7 @@ export async function getStaticPaths() {
       }
     });
 
-    return Array.from(categories).map((category) => ({
-      params: { category },
-    }));
+    return Array.from(categories).map((category) => ({ params: { category } }));
   } catch (error) {
     console.error('Error generating category paths:', error);
     return [];
@@ -23,123 +22,78 @@ export async function getStaticPaths() {
 }
 
 const { category } = Astro.params;
-
-// Safe decode category name
 const decodedCategory = decodeURIComponent(category);
 
-// Get posts for this category
 let categoryPosts: any[] = [];
 try {
   const allPosts = await getCollection('blog');
   categoryPosts = allPosts
-    .filter(post =>
-      post.data.draft !== true &&
-      post.data.category === decodedCategory
-    )
+    .filter((post) => post.data.draft !== true && post.data.category === decodedCategory)
     .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 } catch (error) {
   console.error(`Error fetching posts for category "${category}":`, error);
   categoryPosts = [];
 }
+
+const formatShortDate = (date: Date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}.${m}.${d}`;
+};
 ---
 
-<NextLayout title={`分类: ${category}`}>
-  <div class="category-page">
-    <div class="category-inner">
-      <h1 class="category-title">
-        <i class="fa-solid fa-layer-group"></i> {category}
-      </h1>
+<BaseLayout title={`分类: ${decodedCategory}`}>
+  <section class="monograph-page">
+    <header class="monograph-opening-compact">
+      <div class="min-w-0">
+        <a
+          href="/categories"
+          class="inline-block text-[12px] tracking-[0.14em] text-ink-400 transition-colors hover:text-white"
+          style="font-family: var(--font-num-display), var(--font-sans);"
+        >
+          ← 全部分类
+        </a>
+        <h1 class="monograph-title mt-3">{decodedCategory}</h1>
+        <p class="monograph-meta">共 {categoryPosts.length} 篇记录</p>
+      </div>
+      <KineticTopology kind="tesseract" class="h-[88px] w-[88px] sm:h-[112px] sm:w-[112px]" />
+    </header>
 
+    <div class="mt-6">
       {categoryPosts.length === 0 ? (
-        <div class="category-empty">
+        <div class="py-16 text-center text-ink-400">
           <p>该分类下暂无文章</p>
-          <a href="/" style="color: #222; text-decoration: underline;">返回首页</a>
+          <a href="/home" class="mt-4 inline-block text-ink-200 underline underline-offset-4 hover:text-white">
+            ← 返回主页
+          </a>
         </div>
       ) : (
-        <div class="category-posts">
+        <ul class="m-0 flex list-none flex-col p-0">
           {categoryPosts.map((post) => (
-            <article class="post-item">
-              <a href={`/blog/${post.id}/`} class="post-link">
-                <span class="post-date">
-                  {new Date(post.data.pubDate).toLocaleDateString('zh-CN')}
+            <li>
+              <a href={`/blog/${post.id}/`} class="silk-dir-row group">
+                <span class="silk-pin-slot" aria-hidden="true">
+                  <span class="silk-pin-dot"></span>
                 </span>
-                <span class="post-title">{post.data.title}</span>
+                <span
+                  class="w-[76px] shrink-0 text-[12px] tabular-nums tracking-[0.06em] text-ink-400 min-[480px]:w-[88px] min-[480px]:text-[13px]"
+                  style="font-family: var(--font-num-display), var(--font-sans);"
+                >
+                  {formatShortDate(post.data.pubDate)}
+                </span>
+                <span
+                  class="min-w-0 flex-1 text-[17px] leading-snug text-ink-200 transition-colors group-hover:text-white"
+                  style="font-family: var(--font-serif-display);"
+                >
+                  {post.data.title}
+                </span>
+                <span class="silk-dir-arrow" aria-hidden="true">→</span>
               </a>
-            </article>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
-  </div>
-</NextLayout>
-
-<style>
-  .category-page {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 40px 20px;
-  }
-
-  .category-inner {
-    background: #fff;
-    padding: 40px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  }
-
-  .category-title {
-    font-size: 24px;
-    font-weight: 700;
-    margin: 0 0 25px;
-    color: #222;
-  }
-
-  .category-title i {
-    color: #999;
-    margin-right: 10px;
-  }
-
-  .category-empty {
-    text-align: center;
-    padding: 40px 0;
-    color: #999;
-  }
-
-  .category-posts {
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-  }
-
-  .post-item {
-    border-bottom: 1px solid #eee;
-  }
-
-  .post-item:last-child {
-    border-bottom: none;
-  }
-
-  .post-link {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    padding: 15px 0;
-    text-decoration: none;
-    color: #333;
-    transition: all 0.3s;
-  }
-
-  .post-link:hover {
-    color: #222;
-  }
-
-  .post-date {
-    color: #999;
-    font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .post-title {
-    font-size: 16px;
-    font-weight: 500;
-  }
-</style>
+  </section>
+</BaseLayout>

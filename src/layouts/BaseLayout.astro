@@ -1,0 +1,399 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import NavBar from '../components/NavBar.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import TerminalSearch from '../components/TerminalSearch.astro';
+import { loadConfig } from '../lib/config';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+  /** Open Graph 类型与封面图（用于社交平台分享预览卡） */
+  ogType?: 'website' | 'article';
+  ogImage?: string;
+  /** 文章阅读页需要顶部进度丝线 */
+  showProgress?: boolean;
+  /** Landing 黑洞门户页走极简裸壳，完全保留原貌 */
+  bare?: boolean;
+  /** 页面自带专属全屏舞台或静谧阅读底色时跳过通用星空 */
+  customBackdrop?: boolean;
+  /** 导航栏顶部初始全透明，滚动后浮现暗玻璃底 */
+  transparentNav?: boolean;
+  /** 文章静谧阅读模式：纯黑无扰、禁用背景动画与鼠标微光 */
+  readingMode?: boolean;
+}
+
+const config = loadConfig();
+const {
+  title = config.site.title,
+  description = config.site.description,
+  ogType = 'website',
+  ogImage,
+  showProgress = false,
+  bare = false,
+  customBackdrop = false,
+  transparentNav = false,
+  readingMode = false,
+} = Astro.props;
+
+const siteBase = (Astro.site?.toString() || 'https://blog.xiting3.xyz').replace(/\/+$/, '');
+const canonicalUrl = new URL(Astro.url.pathname, siteBase).toString();
+const resolvedOgImage = ogImage
+  ? (ogImage.startsWith('http') ? ogImage : new URL(ogImage, siteBase).toString())
+  : new URL('/images/favicon.png', siteBase).toString();
+
+const showInnerAtmosphere = !bare && !customBackdrop && !readingMode;
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#020305" />
+    <meta name="description" content={description} />
+    <meta name="keywords" content={config.site.keywords} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" type="application/rss+xml" title={config.site.title} href="/rss.xml" />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={config.site.title} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={resolvedOgImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={resolvedOgImage} />
+    <title>{title}</title>
+
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/favicon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=Noto+Serif+SC:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/tokyo-night-dark.min.css" />
+
+    <ClientRouter />
+  </head>
+
+  <body
+    class:list={[
+      'relative flex min-h-screen flex-col bg-ink-950 text-ink-100',
+      !bare && 'inner-shell',
+      readingMode && 'reading-mode',
+    ]}
+  >
+    {showProgress && (
+      <div id="reading-progress-track" aria-hidden="true">
+        <div id="reading-progress"></div>
+        <div id="reading-progress-tip"></div>
+      </div>
+    )}
+
+    <!-- 全站内页与文章页门户同源星云幕布与交互微粒（仅首页与门户跳过） -->
+    {showInnerAtmosphere && (
+      <div id="page-backdrop" class="pointer-events-none fixed inset-0 z-0" aria-hidden="true"></div>
+    )}
+
+    <!-- 门户同源天顶微光（香槟金与深空蓝交融，克制柔和） -->
+    {showInnerAtmosphere && (
+      <div
+        class="pointer-events-none fixed inset-x-0 top-0 z-[1] h-[400px]"
+        style="background: radial-gradient(ellipse 68% 58% at 50% -14%, rgba(255, 214, 148, 0.055), rgba(118, 162, 246, 0.025) 48%, transparent 78%);"
+        aria-hidden="true"
+      ></div>
+    )}
+
+    <!-- 极克制纯白鼠标微晕（阅读页与首页不渲染） -->
+    {!bare && !readingMode && <div id="cursor-glow" aria-hidden="true"></div>}
+
+    {!bare && <NavBar transparent={transparentNav} />}
+
+    <main class="relative z-10 flex-1">
+      <slot />
+    </main>
+
+    {!bare && <SiteFooter />}
+    {!bare && <TerminalSearch />}
+
+    <!-- 返回顶部按钮（门户星金冰蓝微边，移动端上移彻底避让贴底备案栏） -->
+    {!bare && (
+      <button
+        id="back-to-top"
+        aria-label="返回顶部"
+        class="fixed bottom-[86px] right-4 z-40 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-ink-900/85 text-ink-300 opacity-0 backdrop-blur-md transition-all duration-200 hover:border-[#ffdca4]/50 hover:text-[#ffe6bc] sm:bottom-11 sm:right-6 sm:h-10 sm:w-10"
+      >
+        <i class="fa-solid fa-arrow-up text-xs"></i>
+      </button>
+    )}
+
+    <script is:inline src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+
+    <script is:inline>
+      // 代码高亮 + 雕版复制按钮（纯黑白状态反馈）
+      function initCodeBlocks() {
+        if (typeof hljs !== 'undefined') {
+          document.querySelectorAll('pre code').forEach((block) => {
+            if (!block.classList.contains('hljs')) {
+              hljs.highlightElement(block);
+            }
+          });
+        }
+
+        document.querySelectorAll('pre').forEach((pre) => {
+          if (pre.querySelector('.copy-button')) return;
+
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'copy-button';
+          button.textContent = '复制';
+          button.setAttribute('aria-label', '复制代码');
+
+          const markCopied = () => {
+            button.textContent = '✓ 已复制';
+            button.classList.add('copied');
+            setTimeout(() => {
+              button.textContent = '复制';
+              button.classList.remove('copied');
+            }, 1800);
+          };
+
+          button.addEventListener('click', function () {
+            const code = pre.querySelector('code');
+            if (!code) return;
+            const text = code.textContent || '';
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(markCopied).catch(() => {
+                const textarea = document.createElement('textarea');
+                textarea.value = text;
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+                markCopied();
+              });
+            }
+          });
+
+          pre.appendChild(button);
+        });
+      }
+
+      document.addEventListener('astro:page-load', initCodeBlocks);
+    </script>
+
+    <script is:inline>
+      // 返回顶部 + 文章正文精确阅读进度丝线（修复转场后闭包陈旧问题，并用 rAF 合流滚动）
+      (function setupScrollDispatcher() {
+        let rafPending = false;
+        const dispatch = () => {
+          rafPending = false;
+          if (typeof window.__scrollUIUpdate === 'function') {
+            window.__scrollUIUpdate();
+          }
+        };
+        const schedule = () => {
+          if (!rafPending) {
+            rafPending = true;
+            requestAnimationFrame(dispatch);
+          }
+        };
+
+        if (!window.__scrollDispatcherBound) {
+          window.__scrollDispatcherBound = true;
+          window.addEventListener('scroll', schedule, { passive: true });
+          window.addEventListener('resize', schedule, { passive: true });
+        }
+
+        function mountScrollUI() {
+          if (window.__scrollUICleanup) {
+            window.__scrollUICleanup();
+            window.__scrollUICleanup = null;
+          }
+
+          const backToTop = document.getElementById('back-to-top');
+          const progress = document.getElementById('reading-progress');
+          const progressTip = document.getElementById('reading-progress-tip');
+          const postBody = document.querySelector('.post-body');
+          const articleEl = document.querySelector('article');
+
+          const update = () => {
+            const scrollTop = window.scrollY;
+            const vh = window.innerHeight || document.documentElement.clientHeight;
+            const vw = window.innerWidth || document.documentElement.clientWidth;
+
+            if (progress) {
+              let ratio = 0;
+              if (postBody) {
+                const startY = articleEl ? articleEl.getBoundingClientRect().top + scrollTop : 0;
+                const bodyBottom = postBody.getBoundingClientRect().bottom + scrollTop;
+                const endScroll = bodyBottom - vh;
+                if (endScroll <= startY) {
+                  ratio = 1;
+                } else {
+                  ratio = Math.max(0, Math.min(1, (scrollTop - Math.max(0, startY - 64)) / Math.max(1, endScroll - Math.max(0, startY - 64))));
+                }
+              } else {
+                const maxScroll = document.documentElement.scrollHeight - vh;
+                ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+              }
+
+              progress.style.transform = `scaleX(${ratio.toFixed(4)})`;
+              if (progressTip) {
+                const tipX = Math.max(0, Math.min(vw - 3, ratio * vw - 1.5));
+                progressTip.style.transform = `translate3d(${tipX.toFixed(1)}px, 0, 0)`;
+                progressTip.style.opacity = ratio > 0.008 && ratio < 0.999 ? '1' : '0';
+              }
+            }
+
+            if (backToTop) {
+              const show = scrollTop > 300;
+              backToTop.style.opacity = show ? '1' : '0';
+              backToTop.style.pointerEvents = show ? 'auto' : 'none';
+            }
+          };
+
+          window.__scrollUIUpdate = update;
+
+          let ro = null;
+          if (postBody && 'ResizeObserver' in window) {
+            ro = new ResizeObserver(schedule);
+            ro.observe(postBody);
+          }
+
+          if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(schedule);
+          }
+
+          if (backToTop && !backToTop.dataset.bound) {
+            backToTop.dataset.bound = 'true';
+            backToTop.addEventListener('click', function () {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+          }
+
+          window.__scrollUICleanup = () => {
+            if (ro) ro.disconnect();
+            window.__scrollUIUpdate = null;
+          };
+
+          update();
+        }
+
+        document.addEventListener('astro:page-load', mountScrollUI);
+        document.addEventListener('astro:before-swap', () => {
+          if (window.__scrollUICleanup) {
+            window.__scrollUICleanup();
+            window.__scrollUICleanup = null;
+          }
+        });
+      })();
+    </script>
+
+    <script>
+      import '../scripts/reveal';
+      import { createPageBackdrop } from '../lib/gravity/backdrop';
+
+      let backdrop: { dispose: () => void } | null = null;
+      let disposeCursorAura: (() => void) | null = null;
+
+      function initCursorAura() {
+        disposeCursorAura?.();
+        disposeCursorAura = null;
+
+        const glow = document.getElementById('cursor-glow');
+        if (!glow || document.body.classList.contains('reading-mode') || document.body.classList.contains('home-bound-by-light')) {
+          return;
+        }
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const coarse = window.matchMedia('(pointer: coarse)').matches;
+        if (reduced || coarse) return;
+
+        let rafId = 0;
+        let tx = -400;
+        let ty = -400;
+        let cx = -400;
+        let cy = -400;
+        let active = false;
+
+        const tick = () => {
+          cx += (tx - cx) * 0.16;
+          cy += (ty - cy) * 0.16;
+          glow.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
+          if (active || Math.hypot(tx - cx, ty - cy) > 0.5) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            rafId = 0;
+          }
+        };
+
+        const onMove = (event: PointerEvent) => {
+          if (event.pointerType === 'touch') return;
+          tx = event.clientX;
+          ty = event.clientY;
+          if (!active) {
+            cx = tx;
+            cy = ty;
+            active = true;
+            glow.classList.add('is-active');
+          }
+          if (!rafId) rafId = requestAnimationFrame(tick);
+        };
+
+        const onLeave = () => {
+          active = false;
+          glow.classList.remove('is-active');
+        };
+
+        window.addEventListener('pointermove', onMove, { passive: true });
+        document.documentElement.addEventListener('pointerleave', onLeave);
+
+        disposeCursorAura = () => {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('pointermove', onMove);
+          document.documentElement.removeEventListener('pointerleave', onLeave);
+          glow.classList.remove('is-active');
+        };
+      }
+
+      function initBackdrop() {
+        const host = document.getElementById('page-backdrop');
+        if (!host) return;
+
+        if (backdrop) {
+          backdrop.dispose();
+          backdrop = null;
+        }
+
+        try {
+          backdrop = createPageBackdrop({ container: host });
+        } catch {
+          // WebGL 不可用时静默保持纯黑底
+        }
+      }
+
+      function teardownBackdrop() {
+        disposeCursorAura?.();
+        disposeCursorAura = null;
+        if (backdrop) {
+          backdrop.dispose();
+          backdrop = null;
+        }
+      }
+
+      document.addEventListener('astro:page-load', () => {
+        initBackdrop();
+        initCursorAura();
+      });
+      document.addEventListener('astro:before-swap', teardownBackdrop);
+    </script>
+  </body>
+</html>

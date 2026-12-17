@@ -1,0 +1,54 @@
+---
+/**
+ * 写作统计条（OpenAI 基准图表风格）。
+ *
+ * 纯 CSS 绘制：每根条用 scaleX 从 0 展开到目标比例，
+ * 数值本身在服务端算好，不依赖客户端脚本。
+ */
+
+interface Stat {
+  label: string;
+  value: number;
+  /** 显示用的格式化文本，不传就用 value */
+  display?: string;
+}
+
+interface Props {
+  title?: string;
+  stats: Stat[];
+  /** 最大值，用于计算条长；不传则取 stats 里最大者 */
+  max?: number;
+}
+
+const { title = '写作分布', stats, max } = Astro.props;
+const peak = max ?? Math.max(...stats.map((s) => s.value), 1);
+---
+
+<section class="mx-auto mt-24 max-w-4xl px-6" data-reveal>
+  <div class="mb-7 flex items-baseline justify-between border-b border-white/10 pb-4">
+    <h2 class="text-[15px] font-medium text-ink-100">{title}</h2>
+    <span class="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-500">
+      n = {stats.reduce((sum, s) => sum + s.value, 0)}
+    </span>
+  </div>
+
+  <div class="flex flex-col gap-5">
+    {stats.map((stat, index) => {
+      const ratio = Math.max(stat.value / peak, 0.02);
+      return (
+        <div class="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-4 sm:grid-cols-[9rem_1fr_3rem]">
+          <span class="truncate text-[13.5px] text-ink-200">{stat.label}</span>
+          <span class="relative h-[7px] overflow-hidden rounded-full bg-white/[0.065]">
+            <span
+              class="stat-bar-fill absolute inset-0 rounded-full bg-gradient-to-r from-[#4b84df] via-[#a7cdff] to-[#f4f9ff] shadow-[0_0_12px_rgba(158,200,255,0.45)]"
+              style={`--bar-scale: ${ratio.toFixed(4)}; transition-delay: ${index * 80}ms;`}
+            />
+          </span>
+          <span class="text-right font-mono text-[12px] text-ink-300">
+            {stat.display ?? stat.value}
+          </span>
+        </div>
+      );
+    })}
+  </div>
+</section>

@@ -13,30 +13,6 @@ export interface SiteConfig {
     keywords: string;
     author: string;
   };
-  background: {
-    mode: 'png' | 'mp4' | 'player';
-    player: {
-      enabled: boolean;
-      container_id: string;
-      user_id: number;
-      vcode: string;
-      auto_play: boolean;
-    };
-    png: {
-      url: string;
-      opacity: number;
-      size: string;
-      position: string;
-      attachment: string;
-    };
-    mp4: {
-      url: string;
-      opacity: number;
-      autoplay: boolean;
-      loop: boolean;
-      muted: boolean;
-    };
-  };
   header: {
     title: string;
     subtitle: string;
@@ -61,7 +37,6 @@ export interface SiteConfig {
       inputPosition: 'top' | 'bottom';
       lang: string;
       theme: string;
-      darkTheme: string;
     };
   };
 }

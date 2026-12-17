@@ -19,6 +19,7 @@ logs/
 *.log
 
 # 临时文件
+.tmp/
 *.tar.gz
 .DS_Store
 Thumbs.db
@@ -40,5 +41,6 @@ Thumbs.db
 # PM2
 .pm2/
 
-# Claude Code
+# Claude Code & 本地 AI 记忆
 .claude/
+.dsh-meow/

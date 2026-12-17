@@ -1,114 +1,74 @@
 ---
-import NextLayout from '../layouts/NextLayout.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import KineticTopology from '../components/KineticTopology.astro';
 import { getCollection } from 'astro:content';
+import { normalizeTag } from '../lib/tags';
 
-// Get all posts from content collection
-const allPosts = await getCollection('blog');
+const allPosts = (await getCollection('blog')).filter((post) => post.data.draft !== true);
 
-// Get all unique tags with post count
-const tagsWithCount = allPosts.reduce((acc, post) => {
-  const postTags = post.data.tags || [];
-  postTags.forEach((tag) => {
-    if (!acc[tag]) {
-      acc[tag] = 0;
-    }
-    acc[tag]++;
-  });
-  return acc;
-}, {} as Record<string, number>);
+const tagsWithCount = allPosts.reduce(
+  (acc, post) => {
+    const postTags = (post.data.tags || []).map(normalizeTag).filter(Boolean);
+    postTags.forEach((tag) => {
+      acc[tag] = (acc[tag] || 0) + 1;
+    });
+    return acc;
+  },
+  {} as Record<string, number>,
+);
 
-// Convert to array and sort
 const tagsList = Object.entries(tagsWithCount)
   .map(([name, count]) => ({ name, count: Number(count) }))
   .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 ---
 
-<NextLayout title="标签">
-  <div class="tags-page">
-    <div class="tags-inner">
-      <h1 class="tags-title">标签</h1>
+<BaseLayout title="标签">
+  <section class="monograph-stage-page">
+    <div class="monograph-stage-grid">
+      <div class="monograph-stage-content">
+        <header data-reveal>
+          <p class="monograph-sig">Refractions</p>
+          <h1 class="monograph-title">标签</h1>
+          <p class="monograph-meta">{tagsList.length} 枚语义坐标 ／ 按频次索引</p>
+          <div class="monograph-tick" aria-hidden="true"></div>
+        </header>
 
-      {tagsList.length === 0 ? (
-        <div class="tags-empty">
-          <p>还没有标签</p>
+        <div class="mt-9">
+          {tagsList.length === 0 ? (
+            <p class="py-16 text-center text-ink-400">还没有标签</p>
+          ) : (
+            <ul class="m-0 grid list-none grid-cols-1 gap-x-9 p-0 sm:grid-cols-2">
+              {tagsList.map((tag, idx) => (
+                <li class="min-w-0" data-reveal data-reveal-delay={String(Math.min(420, idx * 32))}>
+                  <a href={`/tags/${encodeURIComponent(tag.name)}/`} class="silk-dir-row group min-h-[50px] items-center">
+                    <span class="silk-pin-slot" aria-hidden="true">
+                      <span class="silk-pin-dot"></span>
+                    </span>
+                    <span class="min-w-0 flex-1 truncate text-[16.5px] text-ink-200 transition-colors group-hover:text-white">
+                      {tag.name}
+                    </span>
+                    <span
+                      class="ml-auto shrink-0 text-[13px] tabular-nums tracking-[0.08em] text-ink-400"
+                      style="font-family: var(--font-num-display), var(--font-sans);"
+                    >
+                      {String(tag.count).padStart(2, '0')}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      ) : (
-        <div class="tags-cloud">
-          {tagsList.map((tag) => (
-            <a href={`/tags/${tag.name}/`} class="tag-item">
-              <span class="tag-name">{tag.name}</span>
-              <span class="tag-count">{tag.count}</span>
-            </a>
-          ))}
-        </div>
-      )}
+      </div>
+
+      <aside class="monograph-stage-visual" aria-label="潘洛斯超三角与四维正五胞体动态雕塑">
+        <KineticTopology
+          kind="penrose"
+          label="PENROSE · 5-CELL"
+          monumental
+          class="monograph-stage-canvas"
+        />
+      </aside>
     </div>
-  </div>
-</NextLayout>
-
-<style>
-  .tags-page {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 40px 20px;
-  }
-
-  .tags-inner {
-    background: #fff;
-    padding: 40px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  }
-
-  .tags-title {
-    font-size: 28px;
-    font-weight: 700;
-    margin: 0 0 30px;
-    color: #222;
-  }
-
-  .tags-empty {
-    text-align: center;
-    padding: 40px 0;
-    color: #999;
-  }
-
-  .tags-cloud {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
-  .tag-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: #f5f5f5;
-    border-radius: 20px;
-    text-decoration: none;
-    color: #333;
-    transition: all 0.3s;
-  }
-
-  .tag-item:hover {
-    background: #222;
-    color: #fff;
-  }
-
-  .tag-name {
-    font-size: 14px;
-  }
-
-  .tag-count {
-    font-size: 12px;
-    color: #999;
-    background: rgba(0, 0, 0, 0.1);
-    padding: 2px 8px;
-    border-radius: 10px;
-  }
-
-  .tag-item:hover .tag-count {
-    background: rgba(255, 255, 255, 0.2);
-    color: #fff;
-  }
-</style>
+  </section>
+</BaseLayout>
