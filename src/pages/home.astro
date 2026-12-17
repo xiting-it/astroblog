@@ -19,23 +19,8 @@ const rawPosts = (await getCollection('blog'))
   .filter((post) => post.data.draft !== true)
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
-const curatedOrder = [
-  'threejs-blackhole-notes',
-  'minimal-color-palette',
-  'terminal-aesthetics',
-  'aiabstract',
-  'gsap-page-transitions',
-  'starlight-style-test',
-];
-
-const sortedPosts = [...rawPosts].sort((a, b) => {
-  const rankA = curatedOrder.findIndex((slug) => a.id.includes(slug));
-  const rankB = curatedOrder.findIndex((slug) => b.id.includes(slug));
-  const normA = rankA === -1 ? 99 : rankA;
-  const normB = rankB === -1 ? 99 : rankB;
-  if (normA !== normB) return normA - normB;
-  return b.data.pubDate.valueOf() - a.data.pubDate.valueOf();
-});
+// 按发布日期由新到旧自然呈现前 6 篇，确保新写的文章自动浮到首页最前
+const sortedPosts = [...rawPosts];
 
 const formatDate = (date: Date) => {
   const y = date.getFullYear();
@@ -51,6 +36,31 @@ interface DisplaySpec {
 }
 
 const displayMap: Record<string, DisplaySpec> = {
+  'small-toys-and-new-blog': {
+    lines: ['年末小记：做了几个小玩具，', '顺手把博客搬到了 2026'],
+    deck: '复盘下半年瞎折腾的小项目，以及把核显 GPU 压回 3% 的幕后。',
+    glyph: '岁',
+  },
+  'neon-and-gpt63-astra-notes': {
+    lines: ['上手体验 Neon 和', 'GPT-6.3-Astra 的真实手感'],
+    deck: '两个完全不同脾气的 AI 搭档，以及摸索出来的双人流水线。',
+    glyph: '搭',
+  },
+  'agent-context-handoff': {
+    lines: ['刚学会 Agent 内容交接，', '不用再每次重头解释了'],
+    deck: '聊到一半换窗口不再失忆，分享一份日常真在用的极简交接单。',
+    glyph: '接',
+  },
+  'poteto-prompt-craft': {
+    lines: ['跟土豆姐（poteto）偷师：', '少写废话，多给护栏'],
+    deck: '丢掉中二角色扮演模板，用边界和验收标准调教出顺手的 Agent。',
+    glyph: '栏',
+  },
+  'post-graduation-ai-sandbox': {
+    lines: ['毕业之后，我把电脑', '变成了 AI 游乐场'],
+    deck: '没了课表和 DDL，反而更闲不住——做小玩具比写大项目快乐多了。',
+    glyph: '游',
+  },
   'threejs-blackhole-notes': {
     lines: ['用 Three.js 做一个', '还看得过去的黑洞'],
     deck: '从吸积盘到引力透镜，记录一个黑洞的诞生。',
